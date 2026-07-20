@@ -1,0 +1,38 @@
+<style>
+    .att-select-toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        margin-bottom: 1.25rem;
+        flex-wrap: wrap;
+    }
+    .att-select-toolbar .text-muted { font-size: 0.85rem; white-space: nowrap; }
+    .att-select-empty {
+        grid-column: 1 / -1;
+        text-align: center;
+        padding: 3.5rem 1rem;
+        color: var(--text-muted);
+    }
+    .att-select-empty i { font-size: 2.75rem; opacity: 0.3; display: block; margin-bottom: 0.75rem; color: var(--primary); }
+    .att-select-empty p { font-size: 0.95rem; margin-bottom: 1.25rem; }
+</style>
+
+<header class="panel__header">
+    <h2>Mark Attendance</h2>
+    <div class="panel__header-actions">
+        <div class="tab-pill-selector" id="attendanceHeaderActions" style="display:none;">
+            <button class="tab-pill-selector__btn" id="btnSwitchClassAttendance">← Switch Class</button>
+        </div>
+        <div class="tab-pill-selector">
+            <button class="tab-pill-selector__btn tab-pill-selector__btn--active" id="btnTabMark"><i class="ri-calendar-check-line"></i> Mark</button>
+            <button class="tab-pill-selector__btn" onclick="window.loadPage('page-attendance', 'summary')"><i class="ri-table-line"></i> Register</button>
+        </div>
+    </div>
+</header>
+
+<div id="attendanceContent">
+    <div id="todaysClassesGrid" class="classes-grid">
+        <div class="loading-text">Loading today's classes...</div>
+    </div>
+</div>

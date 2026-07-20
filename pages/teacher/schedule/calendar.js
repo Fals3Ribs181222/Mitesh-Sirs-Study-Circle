@@ -52,7 +52,7 @@ async function renderCalendar() {
         if (isToday) cell.classList.add('calendar__day--today');
 
         const activeGrade = window.getActiveGrade();
-        const dayClasses = classes.filter(c => {
+        const dayClasses = dateString < '2026-04-13' ? [] : classes.filter(c => {
             if (activeGrade && (c.grade || c.batches?.grade) !== activeGrade) return false;
             if (c.type === 'regular' && c.day_of_week === cellDayOfWeek) return true;
             if (c.type === 'extra' && c.class_date === dateString) return true;

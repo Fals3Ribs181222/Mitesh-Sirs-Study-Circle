@@ -97,12 +97,24 @@ function renderFiles() {
             </div>
         `;
 
-        const btn = document.createElement('button');
-        btn.className = 'btn btn--primary btn--sm';
-        btn.textContent = 'View / Download';
-        btn.addEventListener('click', () => window.open(window.safeUrl(f.file_url), '_blank', 'noopener'));
+        const actions = document.createElement('div');
+        actions.className = 'material-list__actions';
 
-        item.appendChild(btn);
+        const viewBtn = document.createElement('button');
+        viewBtn.className = 'btn btn--outline btn--sm';
+        viewBtn.textContent = 'View';
+        viewBtn.addEventListener('click', () => window.open(window.safeUrl(f.file_url), '_blank', 'noopener'));
+
+        const downloadBtn = document.createElement('a');
+        downloadBtn.className = 'btn btn--primary btn--sm';
+        downloadBtn.textContent = 'Download';
+        downloadBtn.href = window.downloadUrl(f.file_url);
+        downloadBtn.setAttribute('download', '');
+        downloadBtn.setAttribute('rel', 'noopener');
+
+        actions.appendChild(viewBtn);
+        actions.appendChild(downloadBtn);
+        item.appendChild(actions);
         list.appendChild(item);
     });
 }

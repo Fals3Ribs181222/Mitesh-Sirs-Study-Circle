@@ -5,6 +5,7 @@ const PAGE_REGISTRY = {
     'students#import':           { html: 'pages/teacher/students/import.html',            js: '../../pages/teacher/students/import.js' },
     'students#requests':         { html: 'pages/teacher/students/requests.html',          js: '../../pages/teacher/students/requests.js' },
     'students#profile':          { html: 'pages/teacher/students/profile.html',           js: '../../pages/teacher/students/profile.js' },
+    'students#attendance_history': { html: 'pages/teacher/students/attendance-history.html', js: '../../pages/teacher/students/attendance-history.js' },
     // Teacher - tests
     'test':                      { html: 'pages/teacher/tests/list.html',                 js: '../../pages/teacher/tests/list.js',                  defaultTab: 'list' },
     'test#assign':               { html: 'pages/teacher/tests/assign.html',               js: '../../pages/teacher/tests/assign.js' },
@@ -31,8 +32,10 @@ const PAGE_REGISTRY = {
     'recordings':                { html: 'pages/teacher/recordings/playlists.html',       js: '../../pages/teacher/recordings/playlists.js',        defaultTab: 'playlists' },
     'recordings#detail':         { html: 'pages/teacher/recordings/detail.html',          js: '../../pages/teacher/recordings/detail.js' },
     'recordings#create':         { html: 'pages/teacher/recordings/create.html',          js: '../../pages/teacher/recordings/create.js' },
+    // Teacher - attendance
+    'attendance':                { html: 'pages/teacher/attendance/mark.html',           js: '../../pages/teacher/attendance/mark.js',             defaultTab: 'mark' },
+    'attendance#summary':        { html: 'pages/teacher/attendance/summary.html',         js: '../../pages/teacher/attendance/summary.js' },
     // Teacher - single view
-    'attendance':                { html: 'pages/teacher/attendance/attendance.html',      js: '../../pages/teacher/attendance/attendance.js' },
     'messages':                  { html: 'pages/teacher/messages/messages.html',          js: '../../pages/teacher/messages/messages.js' },
     'leaderboard':               { html: 'pages/teacher/leaderboard/leaderboard.html',    js: '../../pages/teacher/leaderboard/leaderboard.js' },
     // Admin - board results
@@ -149,8 +152,14 @@ export async function prefetchPages(pageNames) {
 export function initRouter(defaultPage) {
     const run = () => {
         const hashParts = location.hash.slice(1).split('#');
-        const initialPage = hashParts[0];
-        const rawTab = hashParts[1] || '';
+        let initialPage = hashParts[0];
+        let rawTab = hashParts[1] || '';
+        // Alias: #mark_attendance is the shareable URL for the attendance
+        // page's default (list) view — see pages/teacher/attendance/mark.js
+        if (initialPage === 'mark_attendance') {
+            initialPage = 'attendance';
+            rawTab = '';
+        }
         const atIdx = rawTab.indexOf('@');
         const initialTab = atIdx >= 0 ? rawTab.slice(0, atIdx) : rawTab;
         const initialIdentifier = atIdx >= 0 ? rawTab.slice(atIdx + 1) : null;

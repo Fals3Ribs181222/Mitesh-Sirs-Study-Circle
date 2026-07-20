@@ -12,6 +12,10 @@ async function deleteFile(fileId, fileUrl, uploadType) {
     }
 }
 
+function toTitleCase(str) {
+    return str.replace(/\S+/g, word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase());
+}
+
 async function loadMaterials() {
     const tbody = document.getElementById('materialsTableBody');
     const btnRefresh = document.getElementById('btnRefreshMaterials');
@@ -27,15 +31,19 @@ async function loadMaterials() {
     const activeGrade = window.getActiveGrade();
     let files = response.data || [];
     if (activeGrade) files = files.filter(f => !f.grade || f.grade === '' || f.grade === activeGrade);
+    files = files.slice().sort((a, b) => (a.title || '').localeCompare(b.title || ''));
 
     tbody.innerHTML = files.length > 0
         ? files.map(file => `
         <tr class="data-table__row" data-file-id="${window.esc(file.id)}" data-file-url="${window.esc(file.file_url)}" data-upload-type="${window.esc(file.upload_type)}">
-            <td class="data-table__td--main">${window.esc(file.title) || '-'}</td>
+            <td class="data-table__td--main">${window.esc(toTitleCase(file.title || '')) || '-'}</td>
             <td class="data-table__td">${file.subject || '-'}</td>
             <td class="data-table__td">${file.grade || 'All'}</td>
             <td class="data-table__td">${file.created_at ? new Date(file.created_at).toLocaleDateString() : '-'}</td>
-            <td class="data-table__td"><a href="${window.safeUrl(file.file_url)}" target="_blank" class="btn btn--outline btn--sm" style="text-decoration:none;display:inline-flex;align-items:center;gap:0.3rem;"><i class="ri-external-link-line"></i> View</a></td>
+            <td class="data-table__td" style="display:flex;gap:0.4rem;">
+                <a href="${window.safeUrl(file.file_url)}" target="_blank" class="btn btn--outline btn--sm" style="text-decoration:none;display:inline-flex;align-items:center;gap:0.3rem;"><i class="ri-external-link-line"></i> View</a>
+                <a href="${window.downloadUrl(file.file_url)}" download class="btn btn--outline btn--sm" style="text-decoration:none;display:inline-flex;align-items:center;gap:0.3rem;"><i class="ri-download-line"></i> Download</a>
+            </td>
             <td class="data-table__td"><button class="btn btn--danger btn--sm btn-delete-file">Delete</button></td>
         </tr>`).join('')
         : `<tr><td colspan="6" class="empty-state" style="padding:2.5rem;"><i class="ri-inbox-2-line" style="font-size:2rem;display:block;margin-bottom:0.5rem;opacity:0.35;"></i>No notes uploaded yet.</td></tr>`;

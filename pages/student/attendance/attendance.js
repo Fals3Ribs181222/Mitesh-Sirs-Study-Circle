@@ -15,16 +15,26 @@ async function loadAttendance() {
     window.showStatus('attendanceStatus', '', 'success');
 
     const [attRes, batchRes] = await Promise.all([
-        window.api.get('attendance', { student_id: user.id }, '*, classes:class_id(title, batch_id, batches:batch_id(name, subject))'),
+        window.supabaseClient
+            .from('attendance_v2')
+            .select('status, class_sessions(session_date, classes(title, batch_id, batches:batch_id(name, subject)))')
+            .eq('student_id', user.id),
         window.api.get('batch_students', { student_id: user.id }, 'batch_id, batches:batch_id(name, subject)')
     ]);
 
-    if (!attRes.success) {
-        window.showStatus('attendanceStatus', attRes.error || 'Failed to load attendance.', 'error');
+    if (attRes.error) {
+        window.showStatus('attendanceStatus', attRes.error.message || 'Failed to load attendance.', 'error');
         return;
     }
 
-    allAttendance = (attRes.data || []).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    allAttendance = (attRes.data || [])
+        .filter(r => r.status !== 'unmarked' && r.class_sessions?.session_date)
+        .map(r => ({
+            date: r.class_sessions.session_date,
+            status: r.status,
+            classes: r.class_sessions.classes,
+        }))
+        .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
     studentBatches = batchRes.data || [];
 
     populateBatchPills();

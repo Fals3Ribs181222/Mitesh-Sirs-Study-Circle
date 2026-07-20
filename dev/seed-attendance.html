@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Seed Attendance</title>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="../js/config.js"></script>
     <style>
         body {
             font-family: 'Segoe UI', sans-serif;
@@ -91,8 +92,8 @@
 
     <script>
         // ── Config ────────────────────────────────────────────────────────────────────
-        const SUPABASE_URL = 'https://tksruuqtzxflgglnljef.supabase.co';
-        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRrc3J1dXF0enhmbGdnbG5samVmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzIzNzY0OTIsImV4cCI6MjA4Nzk1MjQ5Mn0.eu6LwoP-9O5sG9nHhBza0UgYHCOm7Ni5flk_1Lgl4FU';
+        const SUPABASE_URL = window.CONFIG.SUPABASE_URL;
+        const SUPABASE_ANON_KEY = window.CONFIG.SUPABASE_ANON_KEY;
 
         const { createClient } = supabase;
         const client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);

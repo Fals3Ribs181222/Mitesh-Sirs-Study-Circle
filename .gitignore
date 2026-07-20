@@ -10,6 +10,9 @@ supabase/.temp/
 .env.local
 .env*.local
 
+# Generated config (holds Supabase keys — see scripts/generate-config.js)
+js/config.js
+
 # Claude Code local settings (machine-specific permissions)
 .claude/settings.local.json
 

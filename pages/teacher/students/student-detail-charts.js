@@ -1,8 +1,8 @@
 // js/dashboard/student-detail-charts.js
 // Pure render helpers for the student detail attendance calendar and trend chart.
 
-export function renderAttendanceCalendar(attendanceData) {
-    const container = document.getElementById('sdAttendanceCalendar');
+export function renderAttendanceCalendar(attendanceData, containerId = 'sdAttendanceCalendar') {
+    const container = document.getElementById(containerId);
     if (!container) return;
 
     if (!attendanceData || attendanceData.length === 0) {
@@ -10,7 +10,7 @@ export function renderAttendanceCalendar(attendanceData) {
         return;
     }
 
-    const datedRecords = attendanceData.filter(a => a.date);
+    const datedRecords = attendanceData.filter(a => a.date && a.date >= '2026-04-13');
     if (datedRecords.length === 0) {
         container.innerHTML = '<p style="color:var(--text-muted);font-size:0.9rem;">No dated records found.</p>';
         return;
@@ -25,6 +25,7 @@ export function renderAttendanceCalendar(attendanceData) {
         present: '#00A36C',
         late: '#C48A14',
         absent: '#C41230',
+        not_marked: '#C8C4BC',
     };
 
     const dots = classDays.map(d => {
@@ -43,6 +44,7 @@ export function renderAttendanceCalendar(attendanceData) {
             <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#00A36C;margin-right:3px;vertical-align:middle;"></span>Present</span>
             <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#C48A14;margin-right:3px;vertical-align:middle;"></span>Late</span>
             <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#C41230;margin-right:3px;vertical-align:middle;"></span>Absent</span>
+            <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#C8C4BC;margin-right:3px;vertical-align:middle;"></span>Not Marked</span>
         </div>
     `;
 }

@@ -9,65 +9,19 @@ let currentClassTime = '';
 let currentClassGrade = null;
 let guestListLoadedForBatch = null;
 
-async function loadTodaysClasses() {
-    const grid = document.getElementById('todaysClassesGrid');
-    if (!grid) return;
-    grid.innerHTML = `<div class="loading-text">Loading today's classes...</div>`;
-
-    const today = new Date();
-    const dayOfWeek = today.getDay();
-    const dateStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-
-    const res = await window.api.get('classes', {}, '*, batches(*)');
-
-    if (!res.success) {
-        grid.innerHTML = `<div class="status status--error">Failed to load classes: ${res.error}</div>`;
-        return;
-    }
-
-    const todaysClasses = res.data.filter(c => {
-        if (c.type === 'regular' && c.day_of_week === dayOfWeek) return true;
-        if (c.type === 'extra' && c.class_date === dateStr) return true;
-        return false;
-    });
-
-    if (todaysClasses.length === 0) {
-        grid.innerHTML = '<p class="text-muted" style="grid-column: 1/-1;">No classes scheduled for today.</p>';
-        return;
-    }
-
-    todaysClasses.sort((a, b) => a.start_time.localeCompare(b.start_time));
-
-    grid.innerHTML = todaysClasses.map(c => `
-        <button class="landing-pill" data-class-id="${c.id}" data-batch-id="${c.batch_id ?? ''}" data-title="${window.esc(c.title)}" data-batch-name="${window.esc(c.batches?.name || 'Open Class')}" data-grade="${window.esc(c.grade || c.batches?.grade || '')}" data-time="${c.start_time.substring(0, 5)}">
-            <span class="landing-pill__icon" style="${c.type === 'extra' ? 'background: rgba(255,191,0,0.15); color: var(--amber);' : 'background: rgba(115,147,179,0.15); color: var(--primary);'} font-size: 0.75rem; font-weight: 600; width: auto; height: auto; padding: 0.3rem 0.75rem; border-radius: var(--radius-full); letter-spacing: 0.05em; text-transform: uppercase;">${c.type === 'extra' ? 'Extra' : 'Regular'}</span>
-            <span class="landing-pill__text">
-                ${window.esc(c.title)}
-                <span style="display:block; font-size: 0.85rem; font-weight: 400; color: var(--text-muted); margin-top: 0.15rem;">${window.esc(c.batches?.name || 'Open Class')} &bull; ${c.start_time.substring(0, 5)}</span>
-            </span>
-        </button>
-    `).join('');
-
-    grid.querySelectorAll('.landing-pill').forEach(pill => {
-        pill.addEventListener('click', () => {
-            const t = pill.dataset;
-            openAttendanceGrid(t.classId, t.batchId || null, t.title, t.batchName, t.time, dateStr, t.grade);
-        });
-    });
+export function getCurrentSessionId() {
+    return currentAttendanceSession;
 }
 
-window.openAttendanceGrid = openAttendanceGrid;
-async function openAttendanceGrid(classId, batchId, title, batchName, time, sessionDate, grade) {
-    batchId = batchId || null;
+// args: { classId, batchId, title, batchName, time, sessionDate, grade }
+export async function openAttendanceGrid(args) {
+    const { classId, title, batchName, time, sessionDate, grade } = args;
+    const batchId = args.batchId || null;
     currentAttendanceClass = classId;
     currentAttendanceBatch = batchId;
     currentBatchName = batchName;
     currentClassGrade = grade || null;
     currentClassTime = time;
-
-    document.getElementById('attendancePreSelectionContainer').style.display = 'none';
-    document.getElementById('attendanceGridContainer').style.display = 'block';
-    document.getElementById('attendanceHeaderActions').style.display = 'inline-flex';
 
     document.getElementById('attendanceClassName').textContent = title;
     document.getElementById('attendanceClassMeta').textContent = `${batchName} • ${time}`;
@@ -117,12 +71,16 @@ async function openAttendanceGrid(classId, batchId, title, batchName, time, sess
         }
     }
 
-    const attRes = await window.api.get('attendance', { session_id: currentAttendanceSession });
+    const { data: attData, error: attErr } = await window.supabaseClient
+        .from('attendance_v2')
+        .select('student_id, status')
+        .eq('session_id', currentAttendanceSession);
+    if (attErr) console.error('attendance_v2 fetch failed:', attErr);
 
     const statusMap = {};
-    if (attRes.success && attRes.data) {
-        attRes.data.forEach(a => { statusMap[a.student_id] = a.status; });
-    }
+    (attData || []).forEach(a => {
+        if (a.status !== 'unmarked') statusMap[a.student_id] = a.status;
+    });
 
     tbody.innerHTML = students.map(s => {
         const status = statusMap[s.id] || '';
@@ -165,6 +123,29 @@ async function openAttendanceGrid(classId, batchId, title, batchName, time, sess
     }
 
     updateSendCheckedBtn();
+}
+
+// Deep-link entry point: resolve a session id back into the class/batch args
+// openAttendanceGrid() needs, then render the grid. Returns false if not found.
+export async function openAttendanceGridBySessionId(sessionId) {
+    const { data, error } = await window.supabaseClient
+        .from('class_sessions')
+        .select('id, session_date, classes(*, batches(*))')
+        .eq('id', sessionId)
+        .single();
+    if (error || !data || !data.classes) return false;
+
+    const c = data.classes;
+    await openAttendanceGrid({
+        classId: c.id,
+        batchId: c.batch_id ?? null,
+        title: c.title,
+        batchName: c.batches?.name || 'Open Class',
+        time: (c.start_time || '').substring(0, 5),
+        sessionDate: data.session_date,
+        grade: c.grade || c.batches?.grade || null,
+    });
+    return true;
 }
 
 async function mergeTransferredGuests(currentBatchId, classId, statusMap) {
@@ -249,15 +230,12 @@ async function saveAndSendOne(studentId) {
     const dateStr = currentAttendanceDate;
 
     const { error } = await window.supabaseClient
-        .from('attendance')
+        .from('attendance_v2')
         .upsert([{
-            class_id: currentAttendanceClass,
             session_id: currentAttendanceSession,
-            batch_id: currentAttendanceBatch,
             student_id: studentId,
-            date: dateStr,
             status,
-            marked_by: user.id
+            updated_at: new Date().toISOString(),
         }], { onConflict: 'session_id, student_id' });
 
     if (error) return { ok: false, msg: error.message };
@@ -359,9 +337,7 @@ function resetSendCheckedBtn() {
     btn.style.opacity = '0.5';
 }
 
-export function init() {
-    loadTodaysClasses();
-
+export function initGridView() {
     // Auto-update send button count and summary when any radio changes
     const tbody = document.getElementById('attendanceTableBody');
     if (tbody) {
@@ -586,13 +562,6 @@ export function init() {
         });
     }
 
-    document.getElementById('btnSwitchClassAttendance')?.addEventListener('click', () => {
-        document.getElementById('attendanceGridContainer').style.display = 'none';
-        document.getElementById('attendancePreSelectionContainer').style.display = 'block';
-        document.getElementById('attendanceHeaderActions').style.display = 'none';
-        loadTodaysClasses();
-    });
-
     document.getElementById('btnMarkAllPresent')?.addEventListener('click', () => {
         document.querySelectorAll('#attendanceTableBody input[value="present"]').forEach(r => r.checked = true);
         updateSendCheckedBtn();
@@ -609,21 +578,17 @@ export function init() {
             const statusText = document.getElementById('attendanceSaveStatus');
             statusText.style.display = 'none';
 
-            const dateStr = currentAttendanceDate;
             const studentRadios = document.querySelectorAll('#attendanceTableBody input[type="radio"]:checked');
 
             const records = Array.from(studentRadios).map(r => ({
-                class_id: currentAttendanceClass,
                 session_id: currentAttendanceSession,
-                batch_id: currentAttendanceBatch,
                 student_id: r.getAttribute('data-student'),
-                date: dateStr,
                 status: r.value,
-                marked_by: user.id
+                updated_at: new Date().toISOString(),
             }));
 
             const { error } = await window.supabaseClient
-                .from('attendance')
+                .from('attendance_v2')
                 .upsert(records, { onConflict: 'session_id, student_id' })
                 .select();
 
@@ -642,8 +607,4 @@ export function init() {
             }
         });
     }
-}
-
-export function refresh() {
-    loadTodaysClasses();
 }

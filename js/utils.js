@@ -150,11 +150,20 @@ function safeUrl(url) {
 window.DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 window.MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+// Builds a force-download variant of a Supabase Storage public URL by
+// appending the `download` query param (sets Content-Disposition: attachment).
+function downloadUrl(url) {
+    const safe = safeUrl(url);
+    if (safe === '#') return safe;
+    return safe + (safe.includes('?') ? '&' : '?') + 'download';
+}
+
 // Expose utilities globally
 window.formatTime = formatTime;
 window.showConfirmModal = showConfirmModal;
 window.esc = esc;
 window.safeUrl = safeUrl;
+window.downloadUrl = downloadUrl;
 
 // ── Navbar mobile toggle ───────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', () => {

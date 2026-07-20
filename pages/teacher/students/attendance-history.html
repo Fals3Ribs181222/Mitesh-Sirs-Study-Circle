@@ -1,0 +1,31 @@
+<div class="student-detail">
+
+    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;margin-bottom:1rem;">
+        <div>
+            <h2 style="font-size:1.5rem;font-weight:700;margin:0 0 0.3rem;color:var(--text-main);">Attendance History</h2>
+            <span style="font-size:0.85rem;color:var(--text-muted);" id="ahStudentMeta">-</span>
+        </div>
+        <button class="btn btn--outline btn--sm" id="btnBackToProfile" style="display:inline-flex;align-items:center;gap:0.35rem;flex-shrink:0;">
+            <i class="ri-arrow-left-line"></i> Back to Profile
+        </button>
+    </div>
+
+    <div style="height:1px;background:var(--border-color);margin:0 0 1.25rem;"></div>
+
+    <div class="att-history-stats" id="ahStats"></div>
+    <div class="att-filter-row" id="ahFilters"></div>
+
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th scope="col">Date</th>
+                    <th scope="col">Class</th>
+                    <th scope="col">Status</th>
+                </tr>
+            </thead>
+            <tbody id="ahBody"><tr><td colspan="3" class="loading-text">Loading attendance...</td></tr></tbody>
+        </table>
+    </div>
+
+</div>

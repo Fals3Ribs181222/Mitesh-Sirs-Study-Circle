@@ -1,0 +1,40 @@
+<header class="panel__header">
+    <h2>Attendance Register</h2>
+    <div class="tab-pill-selector">
+        <button class="tab-pill-selector__btn" onclick="window.loadPage('page-attendance', '')"><i class="ri-calendar-check-line"></i> Mark</button>
+        <button class="tab-pill-selector__btn tab-pill-selector__btn--active" onclick="window.loadPage('page-attendance', 'summary')"><i class="ri-table-line"></i> Register</button>
+    </div>
+</header>
+
+<div class="student-detail">
+
+    <div class="att-register-toolbar">
+        <div class="att-register-month">
+            <button type="button" id="asPrevMonth" aria-label="Previous month"><i class="ri-arrow-left-s-line"></i></button>
+            <span id="asMonthLabel">-</span>
+            <button type="button" id="asNextMonth" aria-label="Next month"><i class="ri-arrow-right-s-line"></i></button>
+        </div>
+    </div>
+
+    <div class="att-register-legend">
+        <span><i style="background:var(--color-present);"></i> Present</span>
+        <span><i style="background:var(--amber);"></i> Late</span>
+        <span><i style="background:var(--color-absent);"></i> Absent</span>
+        <span><i style="background:var(--text-muted);opacity:0.4;"></i> Unmarked</span>
+        <span><i style="background:repeating-linear-gradient(135deg, rgba(0,0,0,0.06), rgba(0,0,0,0.06) 4px, rgba(0,0,0,0.02) 4px, rgba(0,0,0,0.02) 8px);"></i> No Class</span>
+    </div>
+
+    <div class="att-register-wrap">
+        <table class="att-register" id="asRegisterTable">
+            <thead>
+                <tr>
+                    <th class="att-reg-name-head">Student</th>
+                </tr>
+            </thead>
+            <tbody id="asRegisterBody">
+                <tr><td class="loading-text" style="padding:1.5rem;">Loading register...</td></tr>
+            </tbody>
+        </table>
+    </div>
+
+</div>

@@ -1,4 +1,3 @@
-import { renderAttendanceCalendar, renderTrendChart } from './student-detail-charts.js';
 import { fetchAndRenderRanks } from './student-detail-ranks.js';
 import { loadTeacherNotes } from './student-detail-notes.js';
 import { loadWhatsappLog } from './student-detail-whatsapp-log.js';
@@ -90,9 +89,14 @@ export async function init() {
     loadTeacherNotes(student.id, student.teacher_notes || '', () => {});
     loadWhatsappLog(student.id);
 
-    document.getElementById('sdTrendChart').innerHTML = '<div class="loading-text">Loading...</div>';
-    document.getElementById('sdAttendanceCalendar').innerHTML = '<div class="loading-text">Loading...</div>';
-    window.tableLoading('studentBatchesBody', 4, 'Loading batches...');
+    const btnSeeAttendance = document.getElementById('btnSeeAttendance');
+    if (btnSeeAttendance) {
+        btnSeeAttendance.addEventListener('click', () => {
+            window._pendingStudent = student;
+            window.loadPage('page-students', 'attendance_history');
+        });
+    }
+
     window.tableLoading('studentMarksBody', 5, 'Loading marks...');
     ['sdTotalClasses', 'sdPresent', 'sdAbsent', 'sdLate', 'sdAttendanceRate'].forEach(id => {
         const el = document.getElementById(id);
@@ -129,7 +133,7 @@ export async function init() {
         (async () => {
             try {
                 const { data: batchLinks } = await window.supabaseClient.from('batch_students').select('batch_id').eq('student_id', student.id);
-                const batchBody = document.getElementById('studentBatchesBody');
+                const batchPill = document.getElementById('studentDetailBatch');
                 if (batchLinks && batchLinks.length > 0) {
                     const batchIds = batchLinks.map(bl => bl.batch_id);
                     const { data: batches } = await window.supabaseClient.from('batches').select('*, classes(type, day_of_week, start_time)').in('id', batchIds);
@@ -145,37 +149,98 @@ export async function init() {
                             }
                             return { name: b.name || '', subject: b.subject || '', grade: b.grade || '', schedule: scheduleStr };
                         });
-                        batchBody.innerHTML = batches.map((b, idx) => `
-                            <tr class="data-table__row">
-                                <td class="data-table__td--main">${window.esc(b.name) || '-'}</td>
-                                <td class="data-table__td">${window.esc(b.subject) || '-'}</td>
-                                <td class="data-table__td">${window.esc(b.grade) || '-'}</td>
-                                <td class="data-table__td">${window.esc(reportData.batches[idx].schedule) || '-'}</td>
-                            </tr>`).join('');
-                    } else {
-                        batchBody.innerHTML = '<tr><td colspan="4" class="student-detail__empty">No batches found.</td></tr>';
+                        if (batchPill) {
+                            batchPill.textContent = reportData.batches.map(b => b.schedule ? `${b.name} · ${b.schedule}` : b.name).join('; ');
+                            batchPill.style.display = 'inline-block';
+                        }
                     }
-                } else {
-                    batchBody.innerHTML = '<tr><td colspan="4" class="student-detail__empty">Not assigned to any batches.</td></tr>';
                 }
             } catch (err) { console.error('Batch fetch error:', err); }
         })(),
 
+        // Attendance v1 + v2, each split into Regular / Open Classes / Batch Transfers.
         (async () => {
             try {
-                const { data: attendanceData } = await window.supabaseClient.from('attendance').select('status, date').eq('student_id', student.id);
-                const total = attendanceData?.length || 0;
-                const present = attendanceData?.filter(a => a.status === 'present').length || 0;
-                const absent = attendanceData?.filter(a => a.status === 'absent').length || 0;
-                const late = attendanceData?.filter(a => a.status === 'late').length || 0;
-                const rate = total > 0 ? Math.round(((present + late) / total) * 100) : 0;
-                reportData.attendance = { total, present, absent, late, rate };
-                document.getElementById('sdTotalClasses').textContent = total;
-                document.getElementById('sdPresent').textContent = present;
-                document.getElementById('sdAbsent').textContent = absent;
-                document.getElementById('sdLate').textContent = late;
-                document.getElementById('sdAttendanceRate').textContent = total > 0 ? rate + '%' : 'N/A';
-                renderAttendanceCalendar(attendanceData || []);
+                const rateBadge = (present, absent, late) => {
+                    const marked = present + absent + late;
+                    if (marked === 0) return `<span class="att-rate-badge att-rate-badge--none">N/A</span>`;
+                    const rate = Math.round(((present + late) / marked) * 100);
+                    const tier = rate >= 75 ? 'good' : rate >= 50 ? 'mid' : 'bad';
+                    return `<span class="att-rate-badge att-rate-badge--${tier}">${rate}%</span>`;
+                };
+                const statRow = (label, rows, isTotal) => {
+                    const present  = rows.filter(a => a.status === 'present').length;
+                    const absent   = rows.filter(a => a.status === 'absent').length;
+                    const late     = rows.filter(a => a.status === 'late').length;
+                    const unmarked = rows.filter(a => a.status === 'not_marked').length;
+                    return `
+                        <tr class="att-summary-table__row${isTotal ? ' att-summary-table__row--total' : ''}">
+                            <td class="--main">${label}</td>
+                            <td>${rows.length}</td>
+                            <td class="att-summary-table__val--green">${present}</td>
+                            <td class="att-summary-table__val--red">${absent}</td>
+                            <td class="att-summary-table__val--amber">${late}</td>
+                            <td class="att-summary-table__val--muted">${unmarked}</td>
+                            <td>${rateBadge(present, absent, late)}</td>
+                        </tr>`;
+                };
+
+                // Buckets: class in one of my batches → regular; class without batch → open;
+                // class of another batch → transfer (makeup in a different batch).
+                const classify = (classBatchId, myBatches) => {
+                    if (!classBatchId) return 'open';
+                    return myBatches.has(classBatchId) ? 'regular' : 'transfer';
+                };
+
+                const [{ data: batchLinks }, { data: v2Data, error: v2Err }] = await Promise.all([
+                    window.supabaseClient.from('batch_students').select('batch_id').eq('student_id', student.id),
+                    window.supabaseClient.from('attendance_v2').select('status, class_sessions(session_date, classes(batch_id))').eq('student_id', student.id),
+                ]);
+                if (v2Err) console.error('attendance_v2 fetch failed:', v2Err);
+
+                const myBatches = new Set((batchLinks || []).map(b => b.batch_id));
+
+                const v2 = { regular: [], open: [], transfer: [] };
+                (v2Data || []).forEach(r => {
+                    const date = r.class_sessions?.session_date;
+                    if (!date) return;
+                    const status = r.status === 'unmarked' ? 'not_marked' : r.status;
+                    v2[classify(r.class_sessions?.classes?.batch_id, myBatches)].push({ date, status });
+                });
+
+                const allRows = [...v2.regular, ...v2.open, ...v2.transfer];
+                const rp = allRows.filter(a => a.status === 'present').length;
+                const ra = allRows.filter(a => a.status === 'absent').length;
+                const rl = allRows.filter(a => a.status === 'late').length;
+                const rm = rp + ra + rl;
+                reportData.attendance = {
+                    total: allRows.length, present: rp, absent: ra, late: rl,
+                    notMarked: allRows.filter(a => a.status === 'not_marked').length,
+                    rate: rm > 0 ? Math.round(((rp + rl) / rm) * 100) : 0,
+                };
+
+                document.getElementById('attendanceBlocksV2').innerHTML = `
+                    <div class="table-wrap">
+                        <table class="att-summary-table">
+                            <thead>
+                                <tr>
+                                    <th>Attendance</th>
+                                    <th>Classes</th>
+                                    <th>Present</th>
+                                    <th>Absent</th>
+                                    <th>Late</th>
+                                    <th>Unmarked</th>
+                                    <th>Rate</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${statRow('Regular Classes', v2.regular)}
+                                ${statRow('Open Classes', v2.open)}
+                                ${statRow('Batch Transfers', v2.transfer)}
+                                ${statRow('Overall', allRows, true)}
+                            </tbody>
+                        </table>
+                    </div>`;
             } catch (err) { console.error('Attendance fetch error:', err); }
         })(),
 
@@ -207,11 +272,9 @@ export async function init() {
                             <td class="data-table__td">${test.date ? new Date(test.date).toLocaleDateString('en-IN') : '-'}</td>
                         </tr>`;
                     }).join('');
-                    renderTrendChart(reportData.marks);
                     fetchAndRenderRanks(student.id, marksData, testMap);
                 } else {
                     marksBody.innerHTML = '<tr><td colspan="7" class="student-detail__empty">No test scores recorded.</td></tr>';
-                    renderTrendChart([]);
                 }
             } catch (err) { console.error('Marks fetch error:', err); }
             setReportButtonState('ready');
