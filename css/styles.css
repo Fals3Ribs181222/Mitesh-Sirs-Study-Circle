@@ -2801,6 +2801,13 @@ button:disabled {
     background: rgba(255, 255, 255, 0.6);
 }
 
+/* Unmarked - Grey */
+.attendance-toggle input[value="unmarked"]:checked~.attendance-toggle__mark {
+    background: #9CA3AF;
+    color: white;
+    box-shadow: 0 2px 6px rgba(156, 163, 175, 0.4);
+}
+
 /* Present - Emerald */
 .attendance-toggle input[value="present"]:checked~.attendance-toggle__mark {
     background: var(--color-present);

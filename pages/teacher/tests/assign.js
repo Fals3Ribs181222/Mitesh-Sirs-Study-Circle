@@ -127,7 +127,6 @@ export function init() {
             subject: subjects,
             grade,
             date: sortedDates[0],
-            dates: sortedDates,
             max_marks: document.getElementById('testMaxMarks').value,
             scheduled_by: user.id,
             schools,

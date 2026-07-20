@@ -89,6 +89,10 @@ export async function openAttendanceGrid(args) {
             <td><strong>${window.esc(s.name)}</strong></td>
             <td style="text-align: right;">
                 <div class="attendance-toggles">
+                    <label class="attendance-toggle" title="Unmarked">
+                        <input type="radio" name="att_${s.id}" value="unmarked" ${status ? '' : 'checked'} data-student="${s.id}">
+                        <span class="attendance-toggle__mark">Unmarked</span>
+                    </label>
                     <label class="attendance-toggle" title="Present">
                         <input type="radio" name="att_${s.id}" value="present" ${status === 'present' ? 'checked' : ''} data-student="${s.id}">
                         <span class="attendance-toggle__mark">Present</span>
@@ -195,6 +199,10 @@ async function mergeTransferredGuests(currentBatchId, classId, statusMap) {
             </td>
             <td style="text-align: right;">
                 <div class="attendance-toggles">
+                    <label class="attendance-toggle" title="Unmarked">
+                        <input type="radio" name="att_${s.id}" value="unmarked" ${status ? '' : 'checked'} data-student="${s.id}">
+                        <span class="attendance-toggle__mark">Unmarked</span>
+                    </label>
                     <label class="attendance-toggle" title="Present">
                         <input type="radio" name="att_${s.id}" value="present" ${status === 'present' ? 'checked' : ''} data-student="${s.id}">
                         <span class="attendance-toggle__mark">Present</span>
@@ -224,7 +232,7 @@ async function mergeTransferredGuests(currentBatchId, classId, statusMap) {
 
 async function saveAndSendOne(studentId) {
     const radioChecked = document.querySelector(`#attendanceTableBody input[name="att_${studentId}"]:checked`);
-    if (!radioChecked) return { ok: false, msg: 'No status selected' };
+    if (!radioChecked || radioChecked.value === 'unmarked') return { ok: false, msg: 'No status selected' };
 
     const status = radioChecked.value;
     const dateStr = currentAttendanceDate;
@@ -301,9 +309,9 @@ function updateAttendanceSummary() {
         const checked = row.querySelector('input[type="radio"]:checked');
         if (!row.classList.contains('att-row--sent')) {
             row.classList.remove('att-row--present', 'att-row--late', 'att-row--absent');
-            if (checked) row.classList.add(`att-row--${checked.value}`);
+            if (checked && checked.value !== 'unmarked') row.classList.add(`att-row--${checked.value}`);
         }
-        if (!checked) { unmarked++; return; }
+        if (!checked || checked.value === 'unmarked') { unmarked++; return; }
         if (checked.value === 'present') present++;
         else if (checked.value === 'late') late++;
         else if (checked.value === 'absent') absent++;
@@ -323,7 +331,10 @@ function updateSendCheckedBtn() {
     const btn = document.getElementById('btnSendChecked');
     if (!btn) return;
     const rows = document.querySelectorAll('#attendanceTableBody tr.att-row:not(.att-row--sent)');
-    const count = [...rows].filter(row => row.querySelector('input[type="radio"]:checked')).length;
+    const count = [...rows].filter(row => {
+        const checked = row.querySelector('input[type="radio"]:checked');
+        return checked && checked.value !== 'unmarked';
+    }).length;
     btn.innerHTML = `<i class="ri-whatsapp-line"></i> Send WhatsApp (${count})`;
     btn.disabled = count === 0;
     btn.style.opacity = count === 0 ? '0.5' : '1';
@@ -354,7 +365,10 @@ export function initGridView() {
     if (btnSendChecked) {
         btnSendChecked.addEventListener('click', async () => {
             const rows = [...document.querySelectorAll('#attendanceTableBody tr.att-row:not(.att-row--sent)')]
-                .filter(row => row.querySelector('input[type="radio"]:checked'));
+                .filter(row => {
+                    const checked = row.querySelector('input[type="radio"]:checked');
+                    return checked && checked.value !== 'unmarked';
+                });
             if (!rows.length) return;
 
             const statusEl = document.getElementById('sendCheckedStatus');
@@ -516,6 +530,10 @@ export function initGridView() {
                     </td>
                     <td style="text-align: right;">
                         <div class="attendance-toggles">
+                            <label class="attendance-toggle" title="Unmarked">
+                                <input type="radio" name="att_${studentId}" value="unmarked" checked data-student="${studentId}">
+                                <span class="attendance-toggle__mark">Unmarked</span>
+                            </label>
                             <label class="attendance-toggle" title="Present">
                                 <input type="radio" name="att_${studentId}" value="present" data-student="${studentId}">
                                 <span class="attendance-toggle__mark">Present</span>
