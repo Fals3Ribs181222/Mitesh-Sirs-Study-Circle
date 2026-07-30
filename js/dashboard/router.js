@@ -2,7 +2,6 @@ const PAGE_REGISTRY = {
     // Teacher - students
     'students':                  { html: 'pages/teacher/students/list.html',              js: '../../pages/teacher/students/list.js',               defaultTab: 'list' },
     'students#enroll':           { html: 'pages/teacher/students/enroll.html',            js: '../../pages/teacher/students/enroll.js' },
-    'students#import':           { html: 'pages/teacher/students/import.html',            js: '../../pages/teacher/students/import.js' },
     'students#requests':         { html: 'pages/teacher/students/requests.html',          js: '../../pages/teacher/students/requests.js' },
     'students#profile':          { html: 'pages/teacher/students/profile.html',           js: '../../pages/teacher/students/profile.js' },
     'students#attendance_history': { html: 'pages/teacher/students/attendance-history.html', js: '../../pages/teacher/students/attendance-history.js' },
