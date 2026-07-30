@@ -6,6 +6,7 @@ const PAGE_REGISTRY = {
     'students#requests':         { html: 'pages/teacher/students/requests.html',          js: '../../pages/teacher/students/requests.js' },
     'students#profile':          { html: 'pages/teacher/students/profile.html',           js: '../../pages/teacher/students/profile.js' },
     'students#attendance_history': { html: 'pages/teacher/students/attendance-history.html', js: '../../pages/teacher/students/attendance-history.js' },
+    'students#schools':          { html: 'pages/teacher/students/schools.html',              js: '../../pages/teacher/students/schools.js' },
     // Teacher - tests
     'test':                      { html: 'pages/teacher/tests/list.html',                 js: '../../pages/teacher/tests/list.js',                  defaultTab: 'list' },
     'test#assign':               { html: 'pages/teacher/tests/assign.html',               js: '../../pages/teacher/tests/assign.js' },

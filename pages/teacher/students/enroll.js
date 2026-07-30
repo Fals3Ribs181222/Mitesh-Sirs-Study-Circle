@@ -9,6 +9,7 @@ function attachListeners() {
     if (!form) return;
 
     window.populateGradePills('studentGrade', false);
+    window.populateSchoolSelect('studentSchool', 'Not set');
 
     const nameInput = document.getElementById('studentName');
     const usernameInput = document.getElementById('studentUsername');

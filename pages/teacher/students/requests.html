@@ -170,7 +170,10 @@
     <button class="req-filter-btn" data-filter="rejected" id="reqFilterRejected">
         <i class="ri-close-circle-line"></i> Rejected <span class="req-count" id="reqCountRejected"></span>
     </button>
-    <button class="btn btn--outline btn--sm" id="reqRefreshBtn" style="margin-left:auto;display:inline-flex;align-items:center;gap:0.35rem;">
+    <button class="btn btn--outline btn--sm" onclick="window.loadPage('page-students', 'schools')" style="margin-left:auto;display:inline-flex;align-items:center;gap:0.35rem;">
+        <i class="ri-building-line"></i> Manage Schools
+    </button>
+    <button class="btn btn--outline btn--sm" id="reqRefreshBtn" style="display:inline-flex;align-items:center;gap:0.35rem;">
         <i class="ri-refresh-line"></i> Refresh
     </button>
 </div>

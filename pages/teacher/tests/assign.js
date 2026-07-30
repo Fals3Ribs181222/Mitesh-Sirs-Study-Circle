@@ -93,6 +93,7 @@ export function init() {
     pickerMonth = new Date().getMonth();
 
     window.populateGradePills('schedTestGrade', false);
+    window.populateSchoolCheckboxes('testSchoolPills', 'testSchool');
     renderDatePicker();
     renderDateChips();
 

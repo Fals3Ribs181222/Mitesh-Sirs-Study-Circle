@@ -1,4 +1,5 @@
 window.populateGradePills('regGrade', false);
+window.populateSchoolSelect('regSchool', 'Not set');
 
 function showRegForm() {
     document.getElementById('regSuccess').style.display = 'none';

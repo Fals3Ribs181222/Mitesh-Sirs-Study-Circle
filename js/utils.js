@@ -78,6 +78,30 @@ window.safeFormReset = function (form) {
     form.reset();
 };
 
+// ── School Helpers (DB-backed, see `schools` table) ────────────────────────
+
+// Populates a school <select> from the DB (active schools only).
+window.populateSchoolSelect = async function (selectId, placeholder = 'Not set') {
+    const el = document.getElementById(selectId);
+    if (!el) return;
+    const res = await window.api.get('schools', { active: true });
+    el.innerHTML = `<option value="" disabled selected>${placeholder}</option>`;
+    (res.data || []).sort((a, b) => a.name.localeCompare(b.name))
+        .forEach(s => { el.innerHTML += `<option value="${s.name}">${window.esc(s.name)}</option>`; });
+};
+
+// Populates a school checkbox-pill group (container) from the DB.
+window.populateSchoolCheckboxes = async function (containerId, inputName = 'testSchool') {
+    const el = document.getElementById(containerId);
+    if (!el) return;
+    const res = await window.api.get('schools', { active: true });
+    el.innerHTML = (res.data || []).sort((a, b) => a.name.localeCompare(b.name)).map(s => `
+        <label class="subject-pill">
+            <input type="checkbox" name="${inputName}" value="${window.esc(s.name)}">
+            <span class="subject-pill__label">${window.esc(s.name)}</span>
+        </label>`).join('');
+};
+
 /**
  * Formats a 24-hour time string (e.g., "14:30") into a 12-hour format with AM/PM
  * @param {string} timeStr - The time string in HH:MM format
