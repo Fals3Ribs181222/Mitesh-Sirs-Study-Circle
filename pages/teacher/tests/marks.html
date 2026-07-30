@@ -1,6 +1,11 @@
 <header class="panel__header">
     <div>
-        <h2 id="testTitle">Loading Test...</h2>
+        <div style="display:flex;align-items:center;gap:0.5rem;">
+            <h2 id="testTitle">Loading Test...</h2>
+            <button type="button" class="btn btn--outline btn--sm" id="btnRenameTest" title="Rename test" style="display:none;padding:0.2rem 0.5rem;">
+                <i class="ri-pencil-line"></i>
+            </button>
+        </div>
         <p id="testMeta" class="breadcrumb__meta" style="margin-top:0.25rem;">Fetching test details...</p>
     </div>
     <button class="btn btn--outline btn--sm" onclick="window.loadPage('page-test', 'list')">← Back to Tests</button>

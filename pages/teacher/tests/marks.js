@@ -89,6 +89,8 @@ export async function init() {
 
 function renderPage() {
     document.getElementById('testTitle').textContent = currentTest.title;
+    const btnRename = document.getElementById('btnRenameTest');
+    if (btnRename) btnRename.style.display = 'inline-flex';
     const dateStr = currentTest.date ? new Date(currentTest.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
     const schools = Array.isArray(currentTest.schools) ? currentTest.schools : [];
     document.getElementById('testMeta').innerHTML = [
@@ -156,6 +158,60 @@ function renderPage() {
     document.getElementById('marksTableContainer').hidden = false;
 
     updatePerformanceSummary();
+}
+
+function startRenameTest() {
+    const titleEl = document.getElementById('testTitle');
+    const btnRename = document.getElementById('btnRenameTest');
+    if (!titleEl || !currentTest) return;
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.id = 'testTitleInput';
+    input.className = 'form__control';
+    input.value = currentTest.title;
+    input.style.cssText = 'font-size:1.25rem;font-weight:700;padding:0.15rem 0.5rem;max-width:340px;';
+
+    titleEl.replaceWith(input);
+    if (btnRename) btnRename.style.display = 'none';
+    input.focus();
+    input.select();
+
+    let done = false;
+    const finish = async (save) => {
+        if (done) return;
+        done = true;
+        const newTitle = input.value.trim();
+        input.replaceWith(titleEl);
+        if (btnRename) btnRename.style.display = 'inline-flex';
+
+        if (save && newTitle && newTitle !== currentTest.title) {
+            await saveTestTitle(newTitle);
+        } else {
+            titleEl.textContent = currentTest.title;
+        }
+    };
+
+    input.addEventListener('blur', () => finish(true));
+    input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+        if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    });
+}
+
+async function saveTestTitle(newTitle) {
+    const titleEl = document.getElementById('testTitle');
+    titleEl.textContent = 'Saving…';
+
+    const response = await window.api.patch('tests', testId, { title: newTitle });
+
+    if (response.success) {
+        currentTest.title = newTitle;
+        titleEl.textContent = newTitle;
+    } else {
+        titleEl.textContent = currentTest.title;
+        window.showStatus('marksStatus', response.error || 'Failed to rename test.', 'error');
+    }
 }
 
 function updatePerformanceSummary() {
@@ -332,6 +388,8 @@ function closeLeaderboardModal() {
 }
 
 function wireEvents() {
+    document.getElementById('btnRenameTest')?.addEventListener('click', startRenameTest);
+
     document.getElementById('marksForm').addEventListener('submit', async (e) => {
         e.preventDefault();
         const btn = document.getElementById('btnSaveMarks');
