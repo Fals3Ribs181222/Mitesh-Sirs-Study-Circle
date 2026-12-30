@@ -1,7 +1,7 @@
 -- Class recordings: check Drive every 10 minutes, and show recordings to the right students.
 --
 -- Deploy the drive-to-youtube function before running this.
--- Undo: supabase/rollbacks/20261230220000_recordings_auto_check.sql
+-- Undo: supabase/rollbacks/20261230220334_recordings_auto_check.sql
 
 -- Progress of each video, so uploads can carry on and never run twice.
 -- Row level security with no policies: only the server can read it.
