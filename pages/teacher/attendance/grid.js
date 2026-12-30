@@ -230,53 +230,76 @@ async function mergeTransferredGuests(currentBatchId, classId, statusMap) {
     });
 }
 
-async function saveAndSendOne(studentId) {
-    const radioChecked = document.querySelector(`#attendanceTableBody input[name="att_${studentId}"]:checked`);
-    if (!radioChecked || radioChecked.value === 'unmarked') return { ok: false, msg: 'No status selected' };
+// Students messaged at once. Each has up to 3 recipients (student, father, mother).
+const SEND_CONCURRENCY = 4;
+let sendInProgress = false;
 
-    const status = radioChecked.value;
-    const dateStr = currentAttendanceDate;
+function setRowLocked(studentId, locked) {
+    document.querySelectorAll(`#attendanceTableBody tr.att-row[data-student="${studentId}"]:not(.att-row--sent) input[type="radio"]`)
+        .forEach(r => { r.disabled = locked; });
+}
 
-    const { error } = await window.supabaseClient
+// marks: [{ studentId, status }]. Saves every status in one request, then
+// messages a few students at a time. Class details are captured up front, so
+// opening another class while this runs can't mix the two up.
+async function saveAndSendMany(marks, onProgress) {
+    const sessionId = currentAttendanceSession;
+    const base = { batch_name: currentBatchName, class_time: currentClassTime, date: currentAttendanceDate };
+    const studentIds = marks.map(m => m.studentId);
+    const updatedAt = new Date().toISOString();
+
+    const { error: saveErr } = await window.supabaseClient
         .from('attendance_v2')
-        .upsert([{
-            session_id: currentAttendanceSession,
-            student_id: studentId,
-            status,
-            updated_at: new Date().toISOString(),
-        }], { onConflict: 'session_id, student_id' });
+        .upsert(marks.map(m => ({
+            session_id: sessionId,
+            student_id: m.studentId,
+            status: m.status,
+            updated_at: updatedAt,
+        })), { onConflict: 'session_id, student_id' });
+    if (saveErr) throw new Error('Failed to save attendance: ' + saveErr.message);
 
-    if (error) return { ok: false, msg: error.message };
-
-    const { data: profiles } = await window.supabaseClient
+    const { data: profiles, error: profileErr } = await window.supabaseClient
         .from('profiles')
         .select('id, name, phone, father_name, father_phone, mother_name, mother_phone')
-        .eq('id', studentId);
+        .in('id', studentIds);
+    if (profileErr) throw new Error('Failed to load phone numbers: ' + profileErr.message);
+    const profileById = new Map((profiles || []).map(p => [p.id, p]));
 
-    if (!profiles?.length) return { ok: false, msg: 'Profile not found' };
+    let sent = 0, failed = 0;
+    const sendOne = async ({ studentId, status }) => {
+        const profile = profileById.get(studentId);
+        const recipients = profile ? window.whatsapp.resolveRecipients(profile, 'both') : [];
+        if (!recipients.length) return false;
+        try {
+            const result = await window.whatsapp.send({
+                type: 'attendance',
+                recipients,
+                payload: { ...base, status, student_name: profile.name },
+                sentBy: user.id,
+                sessionId,
+            });
+            return result.sent > 0; // nobody reached: leave the row unsent so it can be retried
+        } catch (err) {
+            console.error('Attendance message failed:', err);
+            return false;
+        }
+    };
 
-    const profile = profiles[0];
-    const recipients = window.whatsapp.resolveRecipients(profile, 'both');
-    if (!recipients.length) return { ok: false, msg: 'No phone on file' };
-
-    try {
-        await window.whatsapp.send({
-            type: 'attendance',
-            recipients,
-            payload: {
-                status,
-                student_name: profile.name,
-                batch_name: currentBatchName,
-                class_time: currentClassTime,
-                date: dateStr,
-            },
-            sentBy: user.id,
-            sessionId: currentAttendanceSession,
-        });
-        return { ok: true };
-    } catch (err) {
-        return { ok: false, msg: err.message };
-    }
+    const queue = [...marks];
+    const worker = async () => {
+        while (queue.length) {
+            const mark = queue.shift();
+            if (await sendOne(mark)) {
+                sent++;
+                if (currentAttendanceSession === sessionId) markRowAsSent(mark.studentId);
+            } else {
+                failed++;
+            }
+            onProgress(sent + failed);
+        }
+    };
+    await Promise.all(Array.from({ length: Math.min(SEND_CONCURRENCY, marks.length) }, worker));
+    return { sent, failed };
 }
 
 function markRowAsSent(studentId) {
@@ -329,7 +352,7 @@ function updateAttendanceSummary() {
 
 function updateSendCheckedBtn() {
     const btn = document.getElementById('btnSendChecked');
-    if (!btn) return;
+    if (!btn || sendInProgress) return; // stays disabled until the current send finishes
     const rows = document.querySelectorAll('#attendanceTableBody tr.att-row:not(.att-row--sent)');
     const count = [...rows].filter(row => {
         const checked = row.querySelector('input[type="radio"]:checked');
@@ -364,32 +387,44 @@ export function initGridView() {
     const btnSendChecked = document.getElementById('btnSendChecked');
     if (btnSendChecked) {
         btnSendChecked.addEventListener('click', async () => {
-            const rows = [...document.querySelectorAll('#attendanceTableBody tr.att-row:not(.att-row--sent)')]
-                .filter(row => {
-                    const checked = row.querySelector('input[type="radio"]:checked');
-                    return checked && checked.value !== 'unmarked';
-                });
-            if (!rows.length) return;
+            if (sendInProgress) return;
+            const marks = [...document.querySelectorAll('#attendanceTableBody tr.att-row:not(.att-row--sent)')]
+                .map(row => ({
+                    studentId: row.dataset.student,
+                    status: row.querySelector('input[type="radio"]:checked')?.value,
+                }))
+                .filter(m => m.status && m.status !== 'unmarked');
+            if (!marks.length) return;
 
             const statusEl = document.getElementById('sendCheckedStatus');
+            const total = marks.length;
+            const showProgress = done => {
+                btnSendChecked.innerHTML = `<i class="ri-loader-4-line"></i> Sending ${done}/${total}...`;
+            };
+
+            sendInProgress = true;
             btnSendChecked.disabled = true;
             if (statusEl) statusEl.style.display = 'none';
+            marks.forEach(m => setRowLocked(m.studentId, true));
+            showProgress(0);
 
-            let sent = 0, failed = 0;
-            const total = rows.length;
-
-            for (const row of rows) {
-                btnSendChecked.innerHTML = `<i class="ri-loader-4-line"></i> Sending ${sent + failed + 1}/${total}...`;
-                const { ok } = await saveAndSendOne(row.dataset.student);
-                if (ok) { sent++; markRowAsSent(row.dataset.student); } else failed++;
+            let message, isError;
+            try {
+                const { sent, failed } = await saveAndSendMany(marks, showProgress);
+                message = `WhatsApp: ${sent} sent${failed > 0 ? `, ${failed} failed` : ''}`;
+                isError = failed > 0;
+            } catch (err) {
+                message = err.message;
+                isError = true;
+            } finally {
+                sendInProgress = false;
+                marks.forEach(m => setRowLocked(m.studentId, false));
+                updateSendCheckedBtn();
             }
 
-            btnSendChecked.disabled = false;
-            updateSendCheckedBtn();
-
             if (statusEl) {
-                statusEl.textContent = `WhatsApp: ${sent} sent${failed > 0 ? `, ${failed} failed` : ''}`;
-                statusEl.className = failed > 0 ? 'status status--error' : 'status status--success';
+                statusEl.textContent = message;
+                statusEl.className = isError ? 'status status--error' : 'status status--success';
                 statusEl.style.display = 'block';
                 setTimeout(() => statusEl.style.display = 'none', 4000);
             }
