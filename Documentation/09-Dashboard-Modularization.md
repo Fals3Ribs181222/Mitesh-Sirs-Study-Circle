@@ -40,7 +40,7 @@ The JavaScript logic has been split to correspond 1-to-1 with the HTML component
 
 These ES6 modules are responsible for all data fetching, form handling, and DOM manipulation strictly within their own domain. They rely on the following global resources provided by `app.js` and `utils.js`:
 - **`window.api`**: An extended wrapper for Supabase operations. Methods: `.get()`, `.post()`, `.patch()`, `.upsert()`, `.delete()`, `.deleteMany()`.
-- **UI Helpers**: `tableLoading()`, `showStatus()`, and `loadComponent()` for standardized loading states and component fetching.
+- **UI Helpers**: `tableLoading()` and `showStatus()` for standardized loading states.
 - **Shared Utilities** (`js/utils.js`):
   - `formatTime()` — formats 24h time to 12h AM/PM
   - `showConfirmModal()` — confirmation dialog before destructive actions

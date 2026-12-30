@@ -12,7 +12,7 @@ The teacher dashboard serves as the administrative control center for day-to-day
 -   The sidebar top (`dash-sidebar__top`) displays the same `logo.png` at 56px instead of the previous "📚 TuteFlow" text brand.
 -   `logo.png` is also set as the browser tab favicon (`<link rel="icon">`) on all pages.
 -   **Modular Architecture & Dynamic Routing:** The dashboard uses `js/dashboard/router.js` to dynamically load HTML components from `components/tabs/` and their corresponding ES6 JavaScript modules from `js/dashboard/`.
--   **Standardized UI Implementation:** All modules utilize unified global helpers (`window.tableLoading`, `window.showStatus`, `window.loadComponent`) to ensure a consistent user experience during data operations and component transitions.
+-   **Standardized UI Implementation:** All modules utilize unified global helpers (`window.tableLoading` and `window.showStatus`) to ensure a consistent user experience during data operations.
 -   **Feature Flag Gating:** On load, `window.loadFeatureFlags()` fetches the `feature_flags` table and hides any disabled sidebar items. This allows the admin to control which panels are accessible without redeploying.
 -   **Back to Overview button** is only shown on mobile (≤768px) when inside a sub-tab. On desktop the sidebar provides navigation back to home.
 

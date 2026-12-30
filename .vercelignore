@@ -1,0 +1,23 @@
+# Only the files listed here are uploaded to Vercel and published on the live site.
+# Everything else in the project folder stays private to the repo.
+# If you add a new top-level folder or file type the site needs, list it here.
+/*
+
+# Pages and browser files
+!/*.html
+!/*.png
+!/*.svg
+!/*.webp
+!/*.ico
+!/css
+!/js
+!/pages
+!/robots.txt
+!/sitemap.xml
+!/site.webmanifest
+
+# Needed by the Vercel build
+!/scripts
+!/package.json
+!/package-lock.json
+!/vercel.json
