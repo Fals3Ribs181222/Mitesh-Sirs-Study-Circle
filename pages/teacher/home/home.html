@@ -1,0 +1,97 @@
+<!-- Greeting + Quick Stats -->
+<div class="home-greeting">
+    <div>
+        <p class="home-greeting__salutation" id="greetingSalutation">Welcome,</p>
+        <h2 class="home-greeting__name">Hello, <span id="greetingName">Teacher</span></h2>
+    </div>
+    <div class="home-stats-row" aria-label="Quick stats">
+        <div class="home-stat">
+            <span class="home-stat__value" id="statStudents">—</span>
+            <span class="home-stat__label">Students</span>
+        </div>
+        <div class="home-stat">
+            <span class="home-stat__value" id="statBatches">—</span>
+            <span class="home-stat__label">Batches</span>
+        </div>
+        <div class="home-stat">
+            <span class="home-stat__value" id="statTodayClasses">—</span>
+            <span class="home-stat__label">Today's Classes</span>
+        </div>
+        <div class="home-stat">
+            <span class="home-stat__value" id="statUpcomingTests">—</span>
+            <span class="home-stat__label">Upcoming Tests</span>
+        </div>
+    </div>
+</div>
+
+<div class="dash-widgets">
+
+    <!-- Widget 1: Today's Classes -->
+    <div class="dash-widget dash-widget--classes dash-widget--full">
+        <div class="dash-widget__header">
+            <div>
+                <h3><i class="ri-calendar-check-line" aria-hidden="true"></i> Today's Classes</h3>
+                <p class="dash-widget__sub" id="todayDate">—</p>
+            </div>
+            <button class="btn btn--outline btn--sm" onclick="window.loadPage('page-schedule')">View Full Schedule</button>
+        </div>
+        <div class="classes-list" id="todaysClassesList">
+            <div class="skeleton skeleton--card" aria-hidden="true"></div>
+            <div class="skeleton skeleton--card" aria-hidden="true"></div>
+            <span class="visually-hidden" role="status">Loading today's classes</span>
+        </div>
+    </div>
+
+    <!-- Widget 2: Tests Preview (1 past + 2 upcoming) -->
+    <div class="dash-widget dash-widget--tests">
+        <div class="dash-widget__header">
+            <h3><i class="ri-file-list-3-line" aria-hidden="true"></i> Tests</h3>
+            <button class="btn btn--outline btn--sm" onclick="window.loadPage('page-test')">View All</button>
+        </div>
+        <div class="tests-preview-list" id="testsPreviewList">
+            <div class="skeleton skeleton--row" aria-hidden="true"></div>
+            <div class="skeleton skeleton--row" aria-hidden="true"></div>
+            <div class="skeleton skeleton--row" aria-hidden="true"></div>
+            <span class="visually-hidden" role="status">Loading tests</span>
+        </div>
+    </div>
+
+    <!-- Widget 3: Quick Announcement -->
+    <div class="dash-widget dash-widget--announce">
+        <div class="dash-widget__header">
+            <h3><i class="ri-megaphone-line" aria-hidden="true"></i> Quick Announcement</h3>
+            <button class="btn btn--outline btn--sm" onclick="window.loadPage('page-announcement')">View All</button>
+        </div>
+        <form class="quick-announce-form" id="quickAnnounceForm">
+            <label for="qaTitle" class="visually-hidden">Announcement title</label>
+            <input type="text" id="qaTitle" class="form__input" placeholder="Title" required>
+            <label for="qaMessage" class="visually-hidden">Announcement message</label>
+            <textarea id="qaMessage" class="form__textarea" rows="3" placeholder="Message..." required></textarea>
+            <div class="quick-announce-footer">
+                <label for="qaGrade" class="visually-hidden">Target grade</label>
+                <select id="qaGrade" class="form__select"></select>
+                <button type="submit" class="btn btn--primary btn--sm" id="btnQASubmit">Post</button>
+            </div>
+            <p class="status" id="qaStatus"></p>
+        </form>
+    </div>
+
+    <!-- Widget 4: Mini Leaderboard -->
+    <div class="dash-widget dash-widget--leaderboard">
+        <div class="dash-widget__header">
+            <div>
+                <h3><i class="ri-trophy-line" aria-hidden="true"></i> Leaderboard</h3>
+            </div>
+            <button class="btn btn--outline btn--sm" onclick="window.loadPage('page-leaderboard')">Full Board</button>
+        </div>
+        <div class="mini-leaderboard" id="miniLeaderboard">
+            <div class="skeleton skeleton--row" aria-hidden="true"></div>
+            <div class="skeleton skeleton--row" aria-hidden="true"></div>
+            <div class="skeleton skeleton--row" aria-hidden="true"></div>
+            <div class="skeleton skeleton--row" aria-hidden="true"></div>
+            <div class="skeleton skeleton--row" aria-hidden="true"></div>
+            <span class="visually-hidden" role="status">Loading leaderboard</span>
+        </div>
+    </div>
+
+</div>
