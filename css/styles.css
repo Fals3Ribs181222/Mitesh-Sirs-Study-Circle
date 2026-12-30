@@ -4328,6 +4328,18 @@ a.dash-sidebar__item {
     grid-column: 1 / -1;
 }
 
+/* Dashboard tabs and widgets switched off for now (remove the attribute to bring them back) */
+[data-hidden] {
+    display: none !important;
+}
+
+/* A home widget is hidden: share the row between the two that are left */
+@media (min-width: 993px) {
+    .dash-widgets:has(> [data-hidden]) {
+        grid-template-columns: 1fr 1fr;
+    }
+}
+
 .dash-widget {
     background: var(--glass-bg);
     border: 1px solid var(--glass-border);

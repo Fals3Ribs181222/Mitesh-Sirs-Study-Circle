@@ -62,7 +62,19 @@ const PAGE_REGISTRY = {
     'student-schedule':          { html: 'pages/student/schedule/schedule.html',          js: '../../pages/student/schedule/schedule.js' },
 };
 
+// A tab is switched off by adding data-hidden to its sidebar button.
+function isHidden(targetId) {
+    return [...document.querySelectorAll('.dash-sidebar__item[data-hidden]')]
+        .some(btn => btn.dataset.target === targetId);
+}
+
 export async function loadPage(targetId, tabSlug) {
+    // Old links to a hidden tab open the dashboard's first tab (home) instead
+    if (isHidden(targetId)) {
+        targetId = document.querySelector('.dash-sidebar__item:not([data-hidden])').dataset.target;
+        tabSlug = undefined;
+    }
+
     const panelsContainer = document.getElementById('dashboard-content');
 
     // Deactivate all current pages
@@ -141,7 +153,7 @@ export async function prefetchPages(pageNames) {
     await new Promise(resolve => setTimeout(resolve, 1000));
     for (const name of pageNames) {
         const page = PAGE_REGISTRY[name];
-        if (page) {
+        if (page && !isHidden(`page-${name}`)) {
             fetch(page.html).catch(() => {});
             import(page.js).catch(() => {});
         }
