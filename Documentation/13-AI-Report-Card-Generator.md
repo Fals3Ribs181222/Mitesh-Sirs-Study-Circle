@@ -1,5 +1,7 @@
 # AI Report Card Generator
 
+> **Switched off since December 2026**, nothing deleted. See the note at the top of [15-RAG-Pipeline-and-AI-Tools.md](15-RAG-Pipeline-and-AI-Tools.md).
+
 The system includes an AI-powered progress report generator integrated into the Teacher Dashboard's Student Detail view. It uses the Anthropic API (Claude) to produce parent-friendly written summaries of a student's academic and attendance performance.
 
 ## Architecture
