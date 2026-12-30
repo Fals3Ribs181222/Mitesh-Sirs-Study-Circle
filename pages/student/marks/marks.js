@@ -1,8 +1,9 @@
+import { openLeaderboard, showLeaderboardMessage, showLeaderboardRows } from '../../shared/test-leaderboard.js';
+
 let user, allTests, marksMap;
 
 export async function init() {
     user = window.auth.getUser();
-    injectLeaderboardModal();
     await loadMarks();
     document.getElementById('btnRefreshMarks')?.addEventListener('click', loadMarks);
 }
@@ -116,65 +117,8 @@ function renderPerfCard() {
     }).join('');
 }
 
-function injectLeaderboardModal() {
-    if (document.getElementById('studentLbModal')) return;
-    const modal = document.createElement('div');
-    modal.id = 'studentLbModal';
-    modal.className = 'modal-overlay';
-    modal.style.display = 'none';
-    modal.setAttribute('role', 'dialog');
-    modal.setAttribute('aria-modal', 'true');
-    modal.innerHTML = `
-        <div class="class-modal" style="max-width:500px;">
-            <div class="class-modal__header">
-                <div>
-                    <h3 id="studentLbTitle">Test Leaderboard</h3>
-                    <p class="class-modal__meta" id="studentLbMeta"></p>
-                </div>
-                <button class="class-modal__close" id="studentLbClose" aria-label="Close">&times;</button>
-            </div>
-            <div class="class-modal__content">
-                <div class="table-wrap">
-                    <table>
-                        <thead>
-                            <tr>
-                                <th scope="col">Rank</th>
-                                <th scope="col">Name</th>
-                                <th scope="col">Score</th>
-                                <th scope="col">%</th>
-                            </tr>
-                        </thead>
-                        <tbody id="studentLbBody">
-                            <tr><td colspan="4" class="loading-text">Loading...</td></tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>`;
-    document.body.appendChild(modal);
-    document.getElementById('studentLbClose').addEventListener('click', closeStudentLbModal);
-    modal.addEventListener('click', (e) => { if (e.target === modal) closeStudentLbModal(); });
-}
-
-function closeStudentLbModal() {
-    document.getElementById('studentLbModal').style.display = 'none';
-    document.body.style.overflow = '';
-}
-
 async function openStudentLbModal(testId, testTitle) {
-    const modal = document.getElementById('studentLbModal');
-    const tbody = document.getElementById('studentLbBody');
-    const titleEl = document.getElementById('studentLbTitle');
-    const metaEl = document.getElementById('studentLbMeta');
-
-    titleEl.textContent = (testTitle || 'Test') + ' — Leaderboard';
-    tbody.innerHTML = '<tr><td colspan="4" class="loading-text">Loading...</td></tr>';
-    modal.style.display = 'flex';
-    document.body.style.overflow = 'hidden';
-
-    const test = allTests.find(t => t.id === testId);
-    metaEl.textContent = test ? `${test.subject} · Grade ${test.grade} · Max: ${test.max_marks}` : '';
-    const max = Number(test?.max_marks) || 100;
+    openLeaderboard(testTitle || 'Test', allTests.find(t => t.id === testId));
 
     try {
         const { data, error } = await window.supabaseClient
@@ -186,26 +130,20 @@ async function openStudentLbModal(testId, testTitle) {
         if (error) throw error;
 
         if (!data || data.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="4" class="loading-text">No marks recorded yet.</td></tr>';
+            showLeaderboardMessage('No marks recorded yet.');
             return;
         }
 
-        const medals = { 1: '🥇', 2: '🥈', 3: '🥉' };
-
-        tbody.innerHTML = data.map(r => {
-            const isMe = r.student_id === user.id;
-            const rankLabel = (medals[r.rank] ? medals[r.rank] + ' ' : '') + r.rank;
-            const pct = r.percentage !== null ? r.percentage + '%' : '—';
-            const color = r.percentage >= 60 ? 'var(--secondary)' : r.percentage >= 40 ? '#b45309' : 'var(--cadmium-red)';
-            return `<tr class="data-table__row" style="${isMe ? 'background:rgba(115,147,179,0.12);' : ''}">
-                <td class="data-table__td" style="font-weight:700;">${rankLabel}</td>
-                <td class="data-table__td--main" style="${isMe ? 'font-weight:700;' : ''}">${window.esc(r.student_name)}${isMe ? ' <span style="font-size:0.75rem;color:var(--primary);">(you)</span>' : ''}</td>
-                <td class="data-table__td">${r.marks_obtained}/${r.max_marks}</td>
-                <td class="data-table__td" style="font-weight:600;color:${r.percentage !== null ? color : ''};">${pct}</td>
-            </tr>`;
-        }).join('');
+        showLeaderboardRows(data.map(r => ({
+            name: r.student_name,
+            rank: r.rank,
+            score: `${r.marks_obtained}/${r.max_marks}`,
+            percent: r.percentage,
+            percentLabel: r.percentage !== null ? `${r.percentage}%` : '—',
+            isMe: r.student_id === user.id,
+        })));
     } catch {
-        tbody.innerHTML = '<tr><td colspan="4" class="loading-text">Failed to load leaderboard.</td></tr>';
+        showLeaderboardMessage('Failed to load leaderboard.');
     }
 }
 

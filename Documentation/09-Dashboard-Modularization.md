@@ -57,3 +57,10 @@ These ES6 modules are responsible for all data fetching, form handling, and DOM 
 - **Maintainability:** Developers can easily locate and modify the code for a specific feature without navigating thousands of lines of unrelated code.
 - **Performance:** JavaScript is split and loaded asynchronously (lazy-loading), reducing the initial payload when the dashboard is first accessed.
 - **Reusability:** Tab components can be more easily adapted or reused in other parts of the application or new dashboards if needed.
+
+## Shared Code
+
+Code used in more than one place lives once:
+- `pages/shared/ai-chat.js`: AI chat for the student Ask AI tab and the teacher Doubt Solver tab.
+- `pages/shared/test-leaderboard.js`: test leaderboard pop-up for the teacher and student marks pages.
+- `js/public-layout.js`: menu and footer of the public pages, through the `<site-header active="about">` and `<site-footer>` tags.

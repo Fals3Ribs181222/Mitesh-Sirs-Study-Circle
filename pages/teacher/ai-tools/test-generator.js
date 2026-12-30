@@ -1,3 +1,5 @@
+import { renderMarkdown } from '../../shared/ai-chat.js';
+
 const user = window.auth.getUser();
 
 let allIndexedFiles = [];
@@ -8,15 +10,6 @@ const sectionCfg = {
     C: { marks: [0, 16, 25, 32, 40], labels: ['Not Selected', '16 Marks', '25 Marks', '32 Marks', '40 Marks'], selected: 0 },
 };
 let activeSectionKey = null;
-
-function renderMarkdown(text) {
-    if (typeof marked !== 'undefined' && typeof DOMPurify !== 'undefined') {
-        return DOMPurify.sanitize(marked.parse(text));
-    }
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
-}
 
 async function ragQuery(query, subject, grade, mode, extraParams = {}) {
     const { data: { session } } = await window.supabaseClient.auth.getSession();
