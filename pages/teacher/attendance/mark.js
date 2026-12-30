@@ -15,9 +15,16 @@ const SELECT_MARKUP = `
 let currentView = null; // 'select' | 'grid'
 let lastGridArgs = null;
 
-async function fetchGridMarkup() {
-    const res = await fetch('pages/teacher/attendance/grid.html');
-    return res.text();
+// Fetched once, ahead of the first class being opened
+let gridMarkup = null;
+function fetchGridMarkup() {
+    gridMarkup ||= fetch('pages/teacher/attendance/grid.html')
+        .then(res => {
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            return res.text();
+        })
+        .catch(err => { gridMarkup = null; throw err; });
+    return gridMarkup;
 }
 
 // onSelect receives { classId, batchId, title, batchName, time, sessionDate, grade }
@@ -132,6 +139,7 @@ window.openAttendanceGrid = (classId, batchId, title, batchName, time, sessionDa
     handleSelect({ classId, batchId, title, batchName, time, sessionDate, grade });
 
 export async function init(tabSlug) {
+    fetchGridMarkup().catch(() => {}); // retried when a class is opened
     document.getElementById('btnSwitchClassAttendance')?.addEventListener('click', renderSelect);
     document.getElementById('btnTabMark')?.addEventListener('click', renderSelect);
 
