@@ -299,7 +299,92 @@ async function applySentState() {
     });
 }
 
+// Students messaged at once. Each has up to 3 recipients (student, father, mother).
+const SEND_CONCURRENCY = 4;
+let sendInProgress = false;
+
+// Messages a few students at a time. Both send buttons stay off until the run
+// ends, so a second click can't message anyone twice.
+//   items: [{ studentId, payload }] — payload is merged over the test's details
+async function sendTestMessages({ type, items, btnId, statusId, onSent }) {
+    if (sendInProgress || !currentTest || items.length === 0) return;
+
+    const test = currentTest; // the teacher may open another test while this runs
+    const btn = document.getElementById(btnId);
+    const statusEl = document.getElementById(statusId);
+    const showProgress = done => {
+        btn.innerHTML = `<i class="ri-whatsapp-line" aria-hidden="true"></i> Sending ${done}/${items.length}...`;
+    };
+
+    sendInProgress = true;
+    ['btnSendMarks', 'btnSendNotAttempted'].forEach(id => {
+        const b = document.getElementById(id);
+        if (b) { b.disabled = true; b.style.opacity = '0.5'; }
+    });
+    if (statusEl) statusEl.style.display = 'none';
+    showProgress(0);
+
+    let message, isError;
+    try {
+        const { data: profiles, error } = await window.supabaseClient
+            .from('profiles')
+            .select('id, name, phone, father_name, father_phone, mother_name, mother_phone')
+            .in('id', items.map(i => i.studentId));
+        if (error) throw new Error('Could not load phone numbers. ' + error.message);
+        const profileById = new Map((profiles || []).map(p => [p.id, p]));
+
+        let totalSent = 0, totalFailed = 0, done = 0;
+        const sendOne = async ({ studentId, payload }) => {
+            const profile = profileById.get(studentId);
+            const recipients = profile ? window.whatsapp.resolveRecipients(profile, 'both') : [];
+            if (recipients.length === 0) { totalFailed++; return; }
+            try {
+                const result = await window.whatsapp.send({
+                    type,
+                    recipients,
+                    payload: { student_name: profile.name, test_title: test.title, subject: test.subject, ...payload },
+                    sentBy: user.id,
+                    testId: test.id,
+                });
+                totalSent += result.sent || 0;
+                totalFailed += result.failed || 0;
+                // Nobody reached: leave the student unsent so it can be retried
+                if (result.sent > 0 && currentTest?.id === test.id) onSent(studentId);
+            } catch (err) {
+                console.error('Test message failed:', err);
+                totalFailed++;
+            }
+        };
+
+        const queue = [...items];
+        const worker = async () => {
+            while (queue.length) {
+                await sendOne(queue.shift());
+                showProgress(++done);
+            }
+        };
+        await Promise.all(Array.from({ length: Math.min(SEND_CONCURRENCY, items.length) }, worker));
+
+        message = `WhatsApp: ${totalSent} sent, ${totalFailed} failed`;
+        isError = totalFailed > 0;
+    } catch (err) {
+        message = 'Failed: ' + err.message;
+        isError = true;
+    } finally {
+        sendInProgress = false;
+        updateSendBtns();
+    }
+
+    if (statusEl) {
+        statusEl.textContent = message;
+        statusEl.className = isError ? 'status status--error' : 'status status--success';
+        statusEl.style.display = 'block';
+        setTimeout(() => statusEl.style.display = 'none', 5000);
+    }
+}
+
 function updateSendBtns() {
+    if (sendInProgress) return; // buttons stay off until the current send finishes
     const marksCount = Array.from(document.querySelectorAll('#marksGrid .mark-card:not(.mark-row--sent)'))
         .filter(card => {
             const input = card.querySelector('.student-mark-input');
@@ -454,147 +539,30 @@ function wireEvents() {
         }
     });
 
-    document.getElementById('btnSendMarks')?.addEventListener('click', async () => {
-        const btn = document.getElementById('btnSendMarks');
-        const statusEl = document.getElementById('sendMarksStatus');
-        if (!btn || !currentTest) return;
+    document.getElementById('btnSendMarks')?.addEventListener('click', () => {
+        const allValues = Array.from(document.querySelectorAll('.student-mark-input'))
+            .map(i => i.value.trim()).filter(v => v !== '').map(Number);
+        const classAverage = allValues.length > 0
+            ? (allValues.reduce((a, b) => a + b, 0) / allValues.length).toFixed(1)
+            : 'N/A';
 
-        const allInputs = document.querySelectorAll('.student-mark-input');
-        const marksData = Array.from(document.querySelectorAll('#marksGrid .mark-card:not(.mark-row--sent)'))
+        const items = Array.from(document.querySelectorAll('#marksGrid .mark-card:not(.mark-row--sent)'))
             .map(card => ({ studentId: card.dataset.studentId, marks: card.querySelector('.student-mark-input')?.value.trim() }))
-            .filter(m => m.marks !== '' && m.marks !== undefined);
+            .filter(m => m.marks)
+            .map(m => ({
+                studentId: m.studentId,
+                payload: { score: String(m.marks), total: String(currentTest.max_marks), class_average: classAverage },
+            }));
 
-        if (marksData.length === 0) return;
-
-        btn.disabled = true;
-        if (statusEl) statusEl.style.display = 'none';
-
-        try {
-            const allValues = Array.from(allInputs).map(i => i.value.trim()).filter(v => v !== '').map(Number);
-            const classAverage = allValues.length > 0
-                ? (allValues.reduce((a, b) => a + b, 0) / allValues.length).toFixed(1)
-                : 'N/A';
-
-            const { data: profiles } = await window.supabaseClient
-                .from('profiles')
-                .select('id, name, phone, father_name, father_phone, mother_name, mother_phone')
-                .in('id', marksData.map(m => m.studentId));
-
-            let totalSent = 0, totalFailed = 0;
-
-            for (let i = 0; i < marksData.length; i++) {
-                const mark = marksData[i];
-                btn.innerHTML = `<i class="ri-whatsapp-line" aria-hidden="true"></i> Sending ${i + 1}/${marksData.length}...`;
-                const profile = (profiles || []).find(p => p.id === mark.studentId);
-                if (!profile) { totalFailed++; continue; }
-                const recipients = window.whatsapp.resolveRecipients(profile, 'both');
-                if (recipients.length === 0) { totalFailed++; continue; }
-                try {
-                    const result = await window.whatsapp.send({
-                        type: 'score',
-                        recipients,
-                        payload: {
-                            student_name: profile.name,
-                            test_title: currentTest.title,
-                            score: String(mark.marks),
-                            total: String(currentTest.max_marks),
-                            subject: currentTest.subject,
-                            class_average: classAverage,
-                        },
-                        sentBy: user.id,
-                        testId: currentTest.id,
-                    });
-                    totalSent += result.sent || 0;
-                    totalFailed += result.failed || 0;
-                    markScoreSent(mark.studentId);
-                } catch { totalFailed++; }
-            }
-
-            if (statusEl) {
-                statusEl.textContent = `WhatsApp: ${totalSent} sent, ${totalFailed} failed`;
-                statusEl.className = totalFailed > 0 ? 'status status--error' : 'status status--success';
-                statusEl.style.display = 'block';
-                setTimeout(() => statusEl.style.display = 'none', 5000);
-            }
-        } catch (err) {
-            if (statusEl) {
-                statusEl.textContent = 'Failed: ' + err.message;
-                statusEl.className = 'status status--error';
-                statusEl.style.display = 'block';
-            }
-        } finally {
-            btn.disabled = false;
-            updateSendBtns();
-        }
+        return sendTestMessages({ type: 'score', items, btnId: 'btnSendMarks', statusId: 'sendMarksStatus', onSent: markScoreSent });
     });
 
-    document.getElementById('btnSendNotAttempted')?.addEventListener('click', async () => {
-        const btn = document.getElementById('btnSendNotAttempted');
-        const statusEl = document.getElementById('sendNotAttemptedStatus');
-        if (!btn || !currentTest) return;
+    document.getElementById('btnSendNotAttempted')?.addEventListener('click', () => {
+        const items = Array.from(document.querySelectorAll('#marksGrid .mark-card:not(.mark-missed--sent)'))
+            .filter(card => card.querySelector('.student-mark-input')?.value.trim() === '')
+            .map(card => ({ studentId: card.dataset.studentId, payload: { date: currentTest.date } }));
 
-        const absentIds = Array.from(document.querySelectorAll('#marksGrid .mark-card:not(.mark-missed--sent)'))
-            .filter(card => {
-                const input = card.querySelector('.student-mark-input');
-                return input && input.value.trim() === '';
-            })
-            .map(card => card.dataset.studentId);
-
-        if (absentIds.length === 0) return;
-
-        btn.disabled = true;
-        if (statusEl) statusEl.style.display = 'none';
-
-        try {
-            const { data: profiles } = await window.supabaseClient
-                .from('profiles')
-                .select('id, name, phone, father_name, father_phone, mother_name, mother_phone')
-                .in('id', absentIds);
-
-            let totalSent = 0, totalFailed = 0;
-
-            for (let i = 0; i < absentIds.length; i++) {
-                const absentId = absentIds[i];
-                btn.innerHTML = `<i class="ri-whatsapp-line" aria-hidden="true"></i> Sending ${i + 1}/${absentIds.length}...`;
-                const profile = (profiles || []).find(p => p.id === absentId);
-                if (!profile) { totalFailed++; continue; }
-                const recipients = window.whatsapp.resolveRecipients(profile, 'both');
-                if (recipients.length === 0) { totalFailed++; continue; }
-                try {
-                    const result = await window.whatsapp.send({
-                        type: 'test_missed',
-                        recipients,
-                        payload: {
-                            student_name: profile.name,
-                            test_title: currentTest.title,
-                            subject: currentTest.subject,
-                            date: currentTest.date,
-                        },
-                        sentBy: user.id,
-                        testId: currentTest.id,
-                    });
-                    totalSent += result.sent || 0;
-                    totalFailed += result.failed || 0;
-                    markMissedSent(absentId);
-                } catch { totalFailed++; }
-            }
-
-            if (statusEl) {
-                statusEl.textContent = `WhatsApp: ${totalSent} sent, ${totalFailed} failed`;
-                statusEl.className = totalFailed > 0 ? 'status status--error' : 'status status--success';
-                statusEl.style.display = 'block';
-                setTimeout(() => statusEl.style.display = 'none', 5000);
-            }
-        } catch (err) {
-            if (statusEl) {
-                statusEl.textContent = 'Failed: ' + err.message;
-                statusEl.className = 'status status--error';
-                statusEl.style.display = 'block';
-            }
-        } finally {
-            btn.disabled = false;
-            updateSendBtns();
-        }
+        return sendTestMessages({ type: 'test_missed', items, btnId: 'btnSendNotAttempted', statusId: 'sendNotAttemptedStatus', onSent: markMissedSent });
     });
 
     document.getElementById('btnOpenLeaderboard')?.addEventListener('click', openLeaderboardModal);
