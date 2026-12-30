@@ -1,4 +1,9 @@
+// Raised on every load, so a slower, older load (e.g. the other grade) can't draw over a newer one
+let homeLoadId = 0;
+
 async function loadWidgets() {
+    const loadId = ++homeLoadId;
+    const isStale = () => loadId !== homeLoadId;
     const user = window.auth.getUser();
 
     // Today's date + greeting
@@ -19,17 +24,21 @@ async function loadWidgets() {
     const activeGrade = window.getActiveGrade ? window.getActiveGrade() : null;
     const gradeFilter = activeGrade ? { grade: activeGrade } : {};
 
-    // Kick off stats queries in parallel with content queries
-    const statsPromise = Promise.all([
-        window.api.get('profiles', { role: 'student', ...gradeFilter }, 'id', {}),
-        window.api.get('batches', gradeFilter, 'id', {})
+    // Each section asks for its own data and draws as soon as it arrives
+    await Promise.all([
+        loadTodaysClasses({ activeGrade, todayIso, todayDow, isStale }),
+        loadTestsPreview({ activeGrade, todayIso, isStale }),
+        loadMiniLeaderboard({ gradeFilter, isStale }),
+        loadStats({ gradeFilter, isStale })
     ]);
+}
 
-    // --- Today's Classes ---
+async function loadTodaysClasses({ activeGrade, todayIso, todayDow, isStale }) {
     const classesRes = await window.api.get(
         'classes', {}, '*, batches(name, subject, grade)',
         { order: 'start_time', ascending: true }
     );
+    if (isStale()) return;
     const todaysList = document.getElementById('todaysClassesList');
     if (classesRes.success && classesRes.data && classesRes.data.length) {
         const todays = classesRes.data.filter(c =>
@@ -79,9 +88,12 @@ async function loadWidgets() {
         document.getElementById('statTodayClasses').textContent = '0';
         todaysList.innerHTML = '<p class="loading-text">No classes scheduled.</p>';
     }
+}
 
-    // --- Tests Preview: 1 past + 2 upcoming ---
+// 1 past + 2 upcoming
+async function loadTestsPreview({ activeGrade, todayIso, isStale }) {
     const testsRes = await window.api.get('tests', {}, '*', { order: 'date', ascending: true });
+    if (isStale()) return;
     const testsList = document.getElementById('testsPreviewList');
     if (testsRes.success && testsRes.data && testsRes.data.length) {
         const allTests = activeGrade
@@ -110,12 +122,15 @@ async function loadWidgets() {
         document.getElementById('statUpcomingTests').textContent = '0';
         testsList.innerHTML = '<p class="loading-text">No tests found.</p>';
     }
+}
 
-    // --- Mini Leaderboard (top 3) ---
+// Top 3
+async function loadMiniLeaderboard({ gradeFilter, isStale }) {
     const lbRes = await window.api.get(
         'student_rankings', gradeFilter, '*',
         { order: 'rank', ascending: true }
     );
+    if (isStale()) return;
     const miniLb = document.getElementById('miniLeaderboard');
     if (lbRes.success && lbRes.data && lbRes.data.length) {
         miniLb.innerHTML = lbRes.data.slice(0, 3).map((s, i) => {
@@ -134,9 +149,14 @@ async function loadWidgets() {
     } else {
         miniLb.innerHTML = '<p class="loading-text">No rankings yet.</p>';
     }
+}
 
-    // --- Resolve stats queries ---
-    const [studentsRes, batchesRes] = await statsPromise;
+async function loadStats({ gradeFilter, isStale }) {
+    const [studentsRes, batchesRes] = await Promise.all([
+        window.api.get('profiles', { role: 'student', ...gradeFilter }, 'id', {}),
+        window.api.get('batches', gradeFilter, 'id', {})
+    ]);
+    if (isStale()) return;
     if (studentsRes.success) {
         document.getElementById('statStudents').textContent = studentsRes.data?.length ?? '—';
     }
