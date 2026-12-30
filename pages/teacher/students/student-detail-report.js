@@ -68,14 +68,14 @@ async function generateReport(studentReportData) {
     section?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 
     try {
-        const token = window.CONFIG.SUPABASE_ANON_KEY;
+        const { data: { session } } = await window.supabaseClient.auth.getSession();
         const GENERATE_REPORT_URL = `${window.CONFIG.SUPABASE_URL}/functions/v1/generate-report`;
 
         const response = await fetch(GENERATE_REPORT_URL, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'Authorization': `Bearer ${token}`,
+                'Authorization': `Bearer ${session.access_token}`,
             },
             body: JSON.stringify(studentReportData),
         });
