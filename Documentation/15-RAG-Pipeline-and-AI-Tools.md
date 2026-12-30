@@ -1,6 +1,6 @@
 # RAG-Powered AI Tools
 
-> **Hidden since December 2026.** The teacher "AI Tools" tab, the student "Ask AI" tab and the Ask AI box on the student home are switched off with a `data-hidden` attribute in `teacher_dashboard.html` and `student_dashboard.html`. All code, functions and data are still in place. To bring them back, delete the three `data-hidden` attributes. Old links to a hidden tab open the home tab.
+> **Hidden since December 2026.** The teacher "AI Tools" tab, the student "Ask AI" tab and the Ask AI box on the student home are switched off with a `data-hidden` attribute in `teacher_dashboard.html`, `student_dashboard.html` and `pages/student/home/home.html`. All code, functions and data are still in place. To bring them back, delete the three `data-hidden` attributes. Old links to a hidden tab open the home tab.
 
 TuteFlow includes a Retrieval-Augmented Generation (RAG) system that powers two AI features: the **Student Doubt Solver** and the **ISC Test Paper Generator**. Both tools generate content grounded exclusively in study materials uploaded by the teacher — not generic internet knowledge.
 

@@ -1,4 +1,6 @@
 const PAGE_REGISTRY = {
+    // Teacher - home
+    'home':                      { html: 'pages/teacher/home/home.html',                  js: '../../pages/teacher/home/home.js' },
     // Teacher - students
     'students':                  { html: 'pages/teacher/students/list.html',              js: '../../pages/teacher/students/list.js',               defaultTab: 'list' },
     'students#enroll':           { html: 'pages/teacher/students/enroll.html',            js: '../../pages/teacher/students/enroll.js' },
@@ -54,6 +56,7 @@ const PAGE_REGISTRY = {
     // Student - all single view
     'student-ask-ai':            { html: 'pages/student/ask-ai/ask-ai.html',              js: '../../pages/student/ask-ai/ask-ai.js' },
     'student-attendance':        { html: 'pages/student/attendance/attendance.html',      js: '../../pages/student/attendance/attendance.js' },
+    'student-home':              { html: 'pages/student/home/home.html',                  js: '../../pages/student/home/home.js' },
     'student-leaderboard':       { html: 'pages/student/leaderboard/leaderboard.html',   js: '../../pages/student/leaderboard/leaderboard.js' },
     'student-marks':             { html: 'pages/student/marks/marks.html',                js: '../../pages/student/marks/marks.js' },
     'student-materials':         { html: 'pages/student/materials/materials.html',        js: '../../pages/student/materials/materials.js' },
@@ -114,8 +117,8 @@ export async function loadPage(targetId, tabSlug) {
     }
 
     if (!alreadyLoaded) {
-        if (!page) {
-            // Pre-rendered static section (e.g. home) — just activate, no fetch needed
+        if (!page || targetPage.hasAttribute('data-static')) {
+            // Pre-rendered static section (admin home) — just activate, no fetch needed
             return;
         }
 

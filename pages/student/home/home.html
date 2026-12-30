@@ -1,0 +1,64 @@
+<div class="dash-widgets">
+
+    <!-- Attendance widget -->
+    <div class="dash-widget dash-widget--full">
+        <div class="dash-widget__header">
+            <div>
+                <h3>My Attendance</h3>
+                <p class="dash-widget__sub" id="homeAttSubtitle">—</p>
+            </div>
+            <button class="btn btn--outline btn--sm" onclick="window.loadPage('page-student-attendance')">View Full</button>
+        </div>
+        <div id="homeAttSubjects" style="display:grid;grid-template-columns:1fr 1fr;gap:1.5rem;"></div>
+    </div>
+
+    <!-- Tests widget -->
+    <div class="dash-widget">
+        <div class="dash-widget__header">
+            <h3>Tests</h3>
+            <button class="btn btn--outline btn--sm" onclick="window.loadPage('page-student-marks')">My Marks</button>
+        </div>
+        <div id="homeUpcomingTests" class="tests-preview-list">
+            <div class="skeleton skeleton--row" aria-hidden="true"></div>
+            <div class="skeleton skeleton--row" aria-hidden="true"></div>
+            <div class="skeleton skeleton--row" aria-hidden="true"></div>
+            <span class="visually-hidden" role="status">Loading tests</span>
+        </div>
+    </div>
+
+    <!-- Mini leaderboard widget -->
+    <div class="dash-widget">
+        <div class="dash-widget__header">
+            <div>
+                <h3><i class="ri-trophy-line" aria-hidden="true"></i> Leaderboard</h3>
+                <span class="dash-widget__badge" id="homeLBBadge">GRADE</span>
+            </div>
+            <button class="btn btn--outline btn--sm" onclick="window.loadPage('page-student-leaderboard')">Full Board</button>
+        </div>
+        <div class="mini-leaderboard" id="homeMiniLeaderboard">
+            <div class="skeleton skeleton--row" aria-hidden="true"></div>
+            <div class="skeleton skeleton--row" aria-hidden="true"></div>
+            <div class="skeleton skeleton--row" aria-hidden="true"></div>
+            <div class="skeleton skeleton--row" aria-hidden="true"></div>
+            <div class="skeleton skeleton--row" aria-hidden="true"></div>
+            <span class="visually-hidden" role="status">Loading leaderboard</span>
+        </div>
+    </div>
+
+    <!-- Ask AI widget -->
+    <div class="dash-widget" data-hidden>
+        <div class="dash-widget__header">
+            <h3><i class="ri-brain-line" aria-hidden="true"></i> Ask AI</h3>
+            <button class="btn btn--outline btn--sm" onclick="window.loadPage('page-student-ask-ai')">Open AI</button>
+        </div>
+        <select id="homeAiSubject" class="form__select">
+            <option>Accounts</option>
+            <option>Economics</option>
+            <option>Commerce</option>
+            <option>Maths</option>
+        </select>
+        <textarea id="homeAiQuestion" class="form__textarea" rows="3" placeholder="Ask a question about your subject..."></textarea>
+        <button class="btn btn--primary btn--sm" id="btnHomeAsk">Ask</button>
+    </div>
+
+</div>

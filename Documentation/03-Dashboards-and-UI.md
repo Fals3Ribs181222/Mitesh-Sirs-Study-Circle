@@ -26,7 +26,7 @@ The landing panel (`#panel-home`) displays four live-data widgets. Layout: Today
 | **Quick Announcement** | Inline form that posts directly to `announcements` table |
 | **Mini Leaderboard** | `student_rankings` top 3, filtered by teacher's grade |
 
-Widget data is loaded by `loadDashboardWidgets()` (inline script) on `DOMContentLoaded`. The home panel uses `display: flex` only when it has `.tabs__panel--active` to avoid conflicting with the router's `display: none` hide mechanism.
+The home tab lives in `pages/teacher/home/` and is loaded by the router like every other tab. The home panel uses `display: flex` only when it has `.tabs__panel--active` to avoid conflicting with the router's `display: none` hide mechanism.
 
 ### Key Functional Panels
 -   **Students:** View/search students, add new students (pill toggle: View Students / + Add Student), and open individual student detail views.
@@ -64,7 +64,7 @@ The student dashboard uses the same tab-based router as the teacher dashboard. `
 | Ask AI | `student-ask-ai.js` |
 | Profile | `student-profile.js` |
 
-Home panel widgets are loaded inline in `student_dashboard.html`.
+The home tab lives in `pages/student/home/` and is loaded by the router like every other tab.
 
 ### Key Features
 -   **Profile Information:** Displays the student's personal details, assigned batches, and subjects.
