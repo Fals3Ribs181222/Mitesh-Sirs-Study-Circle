@@ -59,7 +59,7 @@
                 <button class="dash-sidebar__item" data-target="page-student-leaderboard">
                     <i class="ri-trophy-line" aria-hidden="true"></i> Leaderboard
                 </button>
-                <button class="dash-sidebar__item" data-target="page-student-ask-ai">
+                <button class="dash-sidebar__item" data-target="page-student-ask-ai" data-hidden>
                     <i class="ri-brain-line" aria-hidden="true"></i> Ask AI
                 </button>
                 <button class="dash-sidebar__item" data-target="page-recordings">
@@ -138,7 +138,7 @@
                         </div>
 
                         <!-- Ask AI widget -->
-                        <div class="dash-widget">
+                        <div class="dash-widget" data-hidden>
                             <div class="dash-widget__header">
                                 <h3><i class="ri-brain-line" aria-hidden="true"></i> Ask AI</h3>
                                 <button class="btn btn--outline btn--sm" onclick="window.loadPage('page-student-ask-ai')">Open AI</button>
