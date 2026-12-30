@@ -13,7 +13,8 @@ The Mitesh Sir's Study Circle project is a web-based educational management syst
 The application uses a serverless architecture where the frontend interacts directly with the Supabase backend via the Supabase JavaScript Client. It relies heavily on Row Level Security (RLS) in PostgreSQL to securely manage data access based on user roles (teacher, student, admin). Privileged developer operations bypass RLS via a server-side edge function (`admin-api`) that holds the service role key.
 
 ### Key Files and Directories
-- `logo.png`: The official brand logo (Mitesh Sir's Study Circle — Commerce & Accountancy). Displayed in the navbar and sidebar across all pages. Also used as the browser tab favicon.
+- `logo-280.webp`: The brand logo (Mitesh Sir's Study Circle — Commerce & Accountancy) as shown in the navbar, sidebar and splash screens. Use this one on pages.
+- `logo.png`: The same logo at 600px, for link previews and the Word watermark in the test generator. Keep it at 600px or less; the original 3200px file was 8.4 MB.
 - `index.html`: The main landing page showcasing the tuition classes, testimonials, and features.
 - `login.html`: The authentication portal for users to sign up or log in.
 - `teacher_dashboard.html`: The primary interface for teachers to manage the entire system.

@@ -1,6 +1,12 @@
 {
     "cleanUrls": true,
     "outputDirectory": ".",
+    "headers": [
+        {
+            "source": "/(.*)\\.(png|webp|ico)",
+            "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }]
+        }
+    ],
     "redirects": [
         { "source": "/seed-students", "destination": "/", "permanent": false },
         { "source": "/seed-attendance", "destination": "/", "permanent": false },
