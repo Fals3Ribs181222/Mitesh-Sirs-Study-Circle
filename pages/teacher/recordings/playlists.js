@@ -78,29 +78,32 @@ function renderPlaylistGrid() {
     }).join('');
 }
 
+// New videos are picked up every 10 minutes anyway. This button checks straight away.
+async function checkDrive(btn) {
+    btn.disabled = true;
+    try {
+        const { data: { session } } = await window.supabaseClient.auth.getSession();
+        const res = await fetch(`${window.CONFIG.SUPABASE_URL}/functions/v1/drive-to-youtube`, {
+            method: 'POST', headers: { Authorization: `Bearer ${session.access_token}` }
+        });
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.error);
+        const message = json.waiting === 0
+            ? 'No new videos in the Drive folder.'
+            : `${json.waiting} new video${json.waiting === 1 ? '' : 's'} found. They are copied to YouTube one at a time, about 10 minutes apart.`;
+        window.showStatus('recordingsStatus', message, 'success');
+    } catch (err) {
+        window.showStatus('recordingsStatus', err.message || 'Could not check Google Drive.', 'error');
+    }
+    btn.disabled = false;
+}
+
 export async function init() {
     if (isTeacher) {
-        const renewBtn = document.getElementById('btnRenewWatch');
-        if (renewBtn) {
-            renewBtn.style.display = 'inline-flex';
-            renewBtn.addEventListener('click', async () => {
-                renewBtn.disabled = true;
-                renewBtn.innerHTML = '<i class="ri-loader-4-line"></i> Registering...';
-                try {
-                    const { data: { session } } = await window.supabaseClient.auth.getSession();
-                    const res = await fetch(`${window.CONFIG.SUPABASE_URL}/functions/v1/setup-drive-watch`, {
-                        method: 'POST', headers: { Authorization: `Bearer ${session.access_token}` }
-                    });
-                    const json = await res.json();
-                    if (!res.ok) throw new Error(json.error || 'Failed');
-                    const d = new Date(json.expiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
-                    renewBtn.innerHTML = `<i class="ri-checkbox-circle-line"></i> Active (until ${d})`;
-                    setTimeout(() => { renewBtn.innerHTML = '<i class="ri-loop-left-line"></i> Renew Watch'; renewBtn.disabled = false; }, 3000);
-                } catch {
-                    renewBtn.innerHTML = '<i class="ri-error-warning-line"></i> Retry?';
-                    renewBtn.disabled = false;
-                }
-            });
+        const checkBtn = document.getElementById('btnCheckDrive');
+        if (checkBtn) {
+            checkBtn.style.display = 'inline-flex';
+            checkBtn.addEventListener('click', () => checkDrive(checkBtn));
         }
         document.getElementById('btnEmptyNewPlaylist')?.addEventListener('click', () => window.loadPage('page-recordings', 'create'));
     }
