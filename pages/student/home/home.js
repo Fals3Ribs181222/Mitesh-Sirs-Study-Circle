@@ -10,27 +10,36 @@ async function loadWidgets() {
 
     // Fetch all data in parallel
     const [attRes, testsRes, marksRes, lbRes] = await Promise.all([
-        window.api.get('attendance', { student_id: user.id }, 'status, date, classes:class_id(batches:batch_id(subject))'),
+        window.api.get('attendance_v2', { student_id: user.id }, 'status, class_sessions(session_date, classes(batches:batch_id(subject)))'),
         window.api.get('tests', { grade: user.grade }, '*', { order: 'date', ascending: true }),
         window.api.get('marks', { student_id: user.id }),
         window.api.get('student_rankings', { grade: user.grade }, '*', { order: 'rank', ascending: true })
     ]);
 
     // ── Attendance rings (per subject) ────────────────────────
-    const attRecords = attRes.data || [];
+    // Same rule as the full attendance page: a class nobody has marked yet doesn't count
+    const attRecords = (attRes.data || [])
+        .filter(r => r.status !== 'unmarked' && r.class_sessions?.session_date)
+        .map(r => ({
+            status: r.status,
+            date: r.class_sessions.session_date,
+            subject: r.class_sessions.classes?.batches?.subject
+        }));
     const colorMap = { present: '#00A36C', late: '#C48A14', absent: '#C41230' };
     const circumference = 2 * Math.PI * 50;
 
-    // Group records by subject; fall back to 'Overall' if no subject info
+    // Group records by subject. Open classes have no batch, so no subject: they get
+    // their own ring, last, or 'Overall' when they are all the student has
+    const noSubject = attRecords.some(r => r.subject) ? 'Other classes' : 'Overall';
     const subjectMap = {};
     attRecords.forEach(r => {
-        const subj = r.classes?.batches?.subject || 'Overall';
+        const subj = r.subject || noSubject;
         if (!subjectMap[subj]) subjectMap[subj] = [];
         subjectMap[subj].push(r);
     });
 
     // If no subject breakdown available, show single overall ring
-    const subjects = Object.keys(subjectMap);
+    const subjects = Object.keys(subjectMap).sort((a, b) => (a === noSubject) - (b === noSubject));
     if (subjects.length === 0) subjectMap['Overall'] = [];
 
     const subjectsEl = document.getElementById('homeAttSubjects');
