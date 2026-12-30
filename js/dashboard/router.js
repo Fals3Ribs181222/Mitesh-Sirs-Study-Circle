@@ -18,7 +18,7 @@ const PAGE_REGISTRY = {
     'batches#detail':            { html: 'pages/teacher/batches/detail.html',             js: '../../pages/teacher/batches/detail.js' },
     // Teacher - material
     'material':                  { html: 'pages/teacher/material/resources.html',         js: '../../pages/teacher/material/resources.js',          defaultTab: 'resources' },
-    'material#ai-training':      { html: 'pages/teacher/material/ai-training.html',       js: '../../pages/teacher/material/ai-training.js' },
+    'material#ai-training':      { html: 'pages/teacher/material/ai-training.html',       js: '../../pages/teacher/material/ai-training.js', hidden: true },
     'material#tests':            { html: 'pages/teacher/material/tests.html',             js: '../../pages/teacher/material/tests.js' },
     'material#upload':           { html: 'pages/teacher/material/upload.html',            js: '../../pages/teacher/material/upload.js' },
     // Teacher - schedule
@@ -77,6 +77,8 @@ export async function loadPage(targetId, tabSlug) {
         targetId = document.querySelector('.dash-sidebar__item:not([data-hidden])').dataset.target;
         tabSlug = undefined;
     }
+    // A sub-tab marked hidden in the registry opens its page's first tab instead
+    if (PAGE_REGISTRY[`${targetId.replace('page-', '')}#${tabSlug}`]?.hidden) tabSlug = undefined;
 
     const panelsContainer = document.getElementById('dashboard-content');
 

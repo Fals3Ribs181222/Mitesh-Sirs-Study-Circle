@@ -1,6 +1,11 @@
 # RAG-Powered AI Tools
 
-> **Hidden since December 2026.** The teacher "AI Tools" tab, the student "Ask AI" tab and the Ask AI box on the student home are switched off with a `data-hidden` attribute in `teacher_dashboard.html`, `student_dashboard.html` and `pages/student/home/home.html`. All code, functions and data are still in place. To bring them back, delete the three `data-hidden` attributes. Old links to a hidden tab open the home tab.
+> **Switched off since December 2026.** Nothing was deleted: the code is in this repo and the data is in the database.
+>
+> - **On the site:** everything AI is hidden with a `data-hidden` attribute: the teacher "AI Tools" tab (`teacher_dashboard.html`), the student "Ask AI" tab (`student_dashboard.html`) and home box (`pages/student/home/home.html`), "AI Report" on the student profile (`pages/teacher/students/profile.html`), and "AI Training" in Resources (the tab button in `resources.html`, `tests.html` and `upload.html`, plus the upload type in `upload.html`). `material#ai-training` is also marked `hidden: true` in `js/dashboard/router.js`.
+> - **On Supabase:** the live `rag-query`, `index-material`, `generate-report`, `index-question`, `parse-question-paper` and `notebooklm-generator` functions run `supabase/functions/_ai-off/index.ts`, which refuses every request and calls no paid service.
+>
+> **To bring it back:** add a check that the caller is signed in to each function (only `notebooklm-generator` has one), deploy the real functions from `supabase/functions/`, then remove the `data-hidden` attributes and `hidden: true`. Deploying one of those six folders switches that function back on, so don't deploy all functions at once.
 
 TuteFlow includes a Retrieval-Augmented Generation (RAG) system that powers two AI features: the **Student Doubt Solver** and the **ISC Test Paper Generator**. Both tools generate content grounded exclusively in study materials uploaded by the teacher — not generic internet knowledge.
 
