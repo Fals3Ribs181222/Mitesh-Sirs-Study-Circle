@@ -1,222 +1,150 @@
+// Copies new class videos from the Google Drive folder to YouTube (unlisted) and adds them to class_recordings.
+// Runs every 10 minutes from the "check-class-recordings" database job, and when a teacher presses
+// "Check for new videos". Each run copies one video. A video too big for one run carries on in the next.
+
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { parseFilename } from './filename.ts';
+import { continueUpload, type DriveFile, getAccessToken, GoogleSignInError, listVideos, startUpload } from './google.ts';
 
-const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
-const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-const GOOGLE_CLIENT_ID = Deno.env.get('GOOGLE_CLIENT_ID')!;
-const GOOGLE_CLIENT_SECRET = Deno.env.get('GOOGLE_CLIENT_SECRET')!;
-const GOOGLE_REFRESH_TOKEN = Deno.env.get('GOOGLE_REFRESH_TOKEN')!;
-const DRIVE_FOLDER_ID = Deno.env.get('DRIVE_FOLDER_ID')!;
-const DRIVE_WATCH_TOKEN = Deno.env.get('DRIVE_WATCH_TOKEN')!;
+declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 
-// Exchange refresh token for a short-lived access token
-async function getAccessToken(): Promise<string> {
-    const res = await fetch('https://oauth2.googleapis.com/token', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({
-            client_id: GOOGLE_CLIENT_ID,
-            client_secret: GOOGLE_CLIENT_SECRET,
-            refresh_token: GOOGLE_REFRESH_TOKEN,
-            grant_type: 'refresh_token',
-        }),
-    });
-    if (!res.ok) {
-        const err = await res.text();
-        throw new Error(`OAuth token error: ${err}`);
-    }
-    const json = await res.json();
-    return json.access_token as string;
+const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+
+const LOCK_MINUTES = 8; // longer than a function can run, so two runs never copy the same video
+const MAX_FAILURES = 5; // then wait for a teacher to press the button
+
+const corsHeaders = {
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+
+function reply(status: number, body: Record<string, unknown>): Response {
+    return Response.json(body, { status, headers: corsHeaders });
 }
 
-// Parse filename into metadata. Supports formats:
-//   "Accounts Gr11 2025-05-13"
-//   "12th_Accounts_Journal_Q1"
-//   "Accounts_Grade_12_May_2025"
-function parseFilename(filename: string): { title: string; subject: string | null; grade: string | null; recordedAt: string | null } {
-    const nameWithoutExt = filename.replace(/\.[^.]+$/, '');
-    const normalised = nameWithoutExt.replace(/[_\-]/g, ' ');
+/** Who is calling: the database job, a teacher or admin, or nobody we allow. */
+async function getCaller(req: Request): Promise<'job' | 'teacher' | null> {
+    const cronSecret = req.headers.get('X-Cron-Secret');
+    if (cronSecret) {
+        const { data } = await db.rpc('is_recordings_cron_secret', { candidate: cronSecret });
+        return data === true ? 'job' : null;
+    }
+    const token = req.headers.get('Authorization')?.replace(/^Bearer\s+/i, '');
+    if (!token) return null;
+    const { data: { user } } = await db.auth.getUser(token);
+    if (!user) return null;
+    const { data } = await db.from('profiles').select('role').eq('id', user.id).maybeSingle();
+    return data?.role === 'teacher' || data?.role === 'admin' ? 'teacher' : null;
+}
 
-    // Extract subject
-    const subjectMatch = normalised.match(/\b(accounts|economics)\b/i);
-    const subject = subjectMatch
-        ? subjectMatch[1].charAt(0).toUpperCase() + subjectMatch[1].slice(1).toLowerCase()
-        : null;
+/** Videos that still need copying: ones never tried first, then the least recently tried. */
+async function findWaiting(videos: DriveFile[], maxFailures: number): Promise<DriveFile[]> {
+    const [saved, uploads] = await Promise.all([
+        db.from('class_recordings').select('drive_file_id').not('drive_file_id', 'is', null),
+        db.from('recording_uploads').select('drive_file_id, failures, locked_until'),
+    ]);
+    if (saved.error) throw saved.error;
+    if (uploads.error) throw uploads.error;
 
-    // Extract grade: "11", "12", "11th", "12th", "Gr11", "Grade 11"
-    const gradeMatch = normalised.match(/\b(?:gr(?:ade)?\s*|(\d+)(?:st|nd|rd|th)\s*)?(11|12)\b/i);
-    const grade = gradeMatch ? gradeMatch[2] ?? gradeMatch[1] ?? null : null;
+    const done = new Set(saved.data.map((r) => r.drive_file_id));
+    const tried = new Map(uploads.data.map((u) => [u.drive_file_id, u]));
+    const lastTried = (v: DriveFile) => Date.parse(tried.get(v.id)?.locked_until ?? '') || 0;
+    return videos
+        .filter((v) => Number(v.size) > 0 && !done.has(v.id) && (tried.get(v.id)?.failures ?? 0) < maxFailures)
+        .sort((a, b) => lastTried(a) - lastTried(b));
+}
 
-    // Extract date: YYYY-MM-DD
-    const dateMatch = normalised.match(/(\d{4}[-\/]\d{2}[-\/]\d{2})/);
-    const recordedAt = dateMatch ? dateMatch[1].replace(/\//g, '-') : null;
+/** Reserves a video for this run. Returns its upload record, or null if another run has it. */
+async function lock(video: DriveFile) {
+    const added = await db.from('recording_uploads')
+        .upsert({ drive_file_id: video.id, file_name: video.name }, { onConflict: 'drive_file_id', ignoreDuplicates: true });
+    if (added.error) throw added.error;
+    const now = Date.now();
+    const { data, error } = await db.from('recording_uploads')
+        .update({ locked_until: new Date(now + LOCK_MINUTES * 60_000).toISOString() })
+        .eq('drive_file_id', video.id)
+        .lt('locked_until', new Date(now).toISOString())
+        .select()
+        .maybeSingle();
+    if (error) throw error;
+    return data;
+}
 
-    // Extract remainder (anything that isn't subject, grade keyword, date, or standalone numbers)
-    const remainder = normalised
-        .replace(/\b(accounts|economics)\b/gi, '')
-        .replace(/\b(?:gr(?:ade)?\s*)?(11|12)\b/gi, '')
-        .replace(/\b\d{4}[-\/]\d{2}[-\/]\d{2}\b/, '')
-        .replace(/\s+/g, ' ')
-        .trim();
+async function saveProgress(video: DriveFile, values: Record<string, unknown>) {
+    const { error } = await db.from('recording_uploads').update(values).eq('drive_file_id', video.id);
+    if (error) throw error;
+}
 
-    const base = subject && grade ? `${subject} Grade ${grade}` : nameWithoutExt.replace(/[_\-]/g, ' ');
-    const suffix = remainder ? ` — ${remainder}` : '';
-    const datePart = recordedAt ? ` — ${recordedAt}` : '';
-    const title = `${base}${suffix}${datePart}`;
+async function copyVideo(video: DriveFile, accessToken: string, upload: { failures: number; upload_url: string | null; youtube_video_id: string | null }) {
+    const { title, subject, grade, recordedAt } = parseFilename(video.name);
+    try {
+        let videoId = upload.youtube_video_id;
+        if (!videoId) {
+            let uploadUrl = upload.upload_url;
+            if (!uploadUrl) {
+                const description = ['Class recording', subject, grade && `Grade ${grade}`, recordedAt].filter(Boolean).join(' · ');
+                uploadUrl = await startUpload(accessToken, video, title, description);
+                await saveProgress(video, { upload_url: uploadUrl });
+            }
+            videoId = await continueUpload(accessToken, video, uploadUrl);
+            if (!videoId) {
+                await saveProgress(video, { upload_url: null });
+                throw new Error('The YouTube upload expired and will start again');
+            }
+            await saveProgress(video, { youtube_video_id: videoId });
+        }
 
-    return { title, subject, grade, recordedAt };
+        const { error } = await db.from('class_recordings').insert({
+            title,
+            subject,
+            grade,
+            youtube_video_id: videoId,
+            drive_file_id: video.id,
+            recorded_at: recordedAt,
+        });
+        if (error) throw error;
+        await saveProgress(video, { failures: 0, last_error: null });
+        console.log(`drive-to-youtube: saved "${title}" (${videoId})`);
+    } catch (err) {
+        const message = (err as Error).message;
+        console.error(`drive-to-youtube: "${video.name}" failed:`, message);
+        await saveProgress(video, {
+            failures: upload.failures + 1,
+            last_error: message,
+            locked_until: new Date().toISOString(),
+        });
+    }
 }
 
 Deno.serve(async (req) => {
-    // Google Drive sends POST for notifications, GET for verification (handled separately)
-    if (req.method !== 'POST') {
-        return new Response('ok', { status: 200 });
-    }
-
-    // Verify this notification is genuinely from our registered watch
-    const channelToken = req.headers.get('X-Goog-Channel-Token');
-    if (channelToken !== DRIVE_WATCH_TOKEN) {
-        console.error('drive-to-youtube: invalid channel token, ignoring');
-        return new Response('ok', { status: 200 });
-    }
-
-    // Only process actual file additions/updates, not sync pings or removals
-    const resourceState = req.headers.get('X-Goog-Resource-State');
-    if (!resourceState || resourceState === 'sync' || resourceState === 'remove') {
-        return new Response('ok', { status: 200 });
-    }
-
-    const db = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+    if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+    if (req.method !== 'POST') return reply(405, { error: 'Use POST' });
+    const caller = await getCaller(req);
+    if (!caller) return reply(403, { error: 'Not allowed' });
 
     try {
-        const accessToken = await getAccessToken();
+        const accessToken = await getAccessToken(
+            Deno.env.get('GOOGLE_CLIENT_ID')!,
+            Deno.env.get('GOOGLE_CLIENT_SECRET')!,
+            Deno.env.get('GOOGLE_REFRESH_TOKEN')!,
+        );
+        const videos = await listVideos(accessToken, Deno.env.get('DRIVE_FOLDER_ID')!);
+        const waiting = await findWaiting(videos, caller === 'teacher' ? Infinity : MAX_FAILURES);
 
-        // Find the newest video file in the watched folder not yet processed
-        const listUrl = new URL('https://www.googleapis.com/drive/v3/files');
-        listUrl.searchParams.set('q', `'${DRIVE_FOLDER_ID}' in parents and mimeType contains 'video' and trashed = false`);
-        listUrl.searchParams.set('orderBy', 'createdTime desc');
-        listUrl.searchParams.set('pageSize', '5');
-        listUrl.searchParams.set('fields', 'files(id,name,mimeType,size,createdTime)');
-
-        const listRes = await fetch(listUrl.toString(), {
-            headers: { Authorization: `Bearer ${accessToken}` },
-        });
-        if (!listRes.ok) {
-            const err = await listRes.text();
-            throw new Error(`Drive list error: ${err}`);
-        }
-        const listJson = await listRes.json();
-        const files: Array<{ id: string; name: string; mimeType: string; size: string; createdTime: string }> = listJson.files ?? [];
-
-        if (files.length === 0) {
-            console.log('drive-to-youtube: no video files found in folder');
-            return new Response('ok', { status: 200 });
-        }
-
-        // Process each file that hasn't been uploaded yet (idempotent via drive_file_id UNIQUE)
-        for (const file of files) {
-            const { data: existing } = await db
-                .from('class_recordings')
-                .select('id')
-                .eq('drive_file_id', file.id)
-                .maybeSingle();
-
-            if (existing) {
-                console.log(`drive-to-youtube: ${file.name} already processed, skipping`);
-                continue;
-            }
-
-            console.log(`drive-to-youtube: processing ${file.name}`);
-
-            const { title, subject, grade, recordedAt } = parseFilename(file.name);
-
-            // Step 1: Initiate YouTube resumable upload
-            const ytInitRes = await fetch(
-                'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status',
-                {
-                    method: 'POST',
-                    headers: {
-                        Authorization: `Bearer ${accessToken}`,
-                        'Content-Type': 'application/json',
-                        'X-Upload-Content-Type': file.mimeType,
-                        ...(file.size ? { 'X-Upload-Content-Length': file.size } : {}),
-                    },
-                    body: JSON.stringify({
-                        snippet: {
-                            title,
-                            description: `Class recording — ${subject ?? 'Unknown Subject'}, Grade ${grade ?? '?'}, ${recordedAt ?? file.createdTime.slice(0, 10)}`,
-                            categoryId: '27', // Education
-                        },
-                        status: {
-                            privacyStatus: 'unlisted',
-                        },
-                    }),
-                }
-            );
-
-            if (!ytInitRes.ok) {
-                const err = await ytInitRes.text();
-                throw new Error(`YouTube init upload error: ${err}`);
-            }
-
-            const uploadUrl = ytInitRes.headers.get('Location');
-            if (!uploadUrl) throw new Error('YouTube did not return an upload URL');
-
-            // Step 2: Stream Drive file directly to YouTube (no local buffer)
-            const driveStreamRes = await fetch(
-                `https://www.googleapis.com/drive/v3/files/${file.id}?alt=media`,
-                { headers: { Authorization: `Bearer ${accessToken}` } }
-            );
-
-            if (!driveStreamRes.ok) {
-                const err = await driveStreamRes.text();
-                throw new Error(`Drive download error: ${err}`);
-            }
-
-            const contentType = driveStreamRes.headers.get('Content-Type') ?? file.mimeType;
-            const contentLength = driveStreamRes.headers.get('Content-Length') ?? file.size;
-
-            const ytUploadRes = await fetch(uploadUrl, {
-                method: 'PUT',
-                headers: {
-                    'Content-Type': contentType,
-                    ...(contentLength ? { 'Content-Length': contentLength } : {}),
-                },
-                body: driveStreamRes.body,
-            });
-
-            if (!ytUploadRes.ok) {
-                const err = await ytUploadRes.text();
-                throw new Error(`YouTube upload error: ${err}`);
-            }
-
-            const ytVideo = await ytUploadRes.json();
-            const youtubeVideoId = ytVideo.id as string;
-
-            if (!youtubeVideoId) throw new Error('YouTube did not return a video ID');
-
-            // Step 3: Save to Supabase
-            const { error: insertError } = await db.from('class_recordings').insert({
-                title,
-                subject,
-                grade,
-                youtube_video_id: youtubeVideoId,
-                drive_file_id: file.id,
-                recorded_at: recordedAt,
-            });
-
-            if (insertError) {
-                console.error('drive-to-youtube: DB insert error', insertError);
-            } else {
-                console.log(`drive-to-youtube: saved ${title} → youtube.com/watch?v=${youtubeVideoId}`);
-            }
-
-            // Only process the first unprocessed file per notification to avoid timeouts
+        for (const video of waiting) {
+            const upload = await lock(video);
+            if (!upload) continue;
+            // Reply now and copy in the background, because a video can take minutes.
+            EdgeRuntime.waitUntil(copyVideo(video, accessToken, upload));
             break;
         }
+        return reply(200, { waiting: waiting.length });
     } catch (err) {
-        // Always return 200 so Google doesn't retry aggressively
         console.error('drive-to-youtube error:', err);
+        if (err instanceof GoogleSignInError) {
+            return reply(502, { error: 'The website has lost its Google sign-in, so it can\'t see the Drive folder.' });
+        }
+        return reply(500, { error: 'Could not check Google Drive. Please try again later.' });
     }
-
-    return new Response('ok', { status: 200 });
 });
