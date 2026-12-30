@@ -8,9 +8,80 @@ let currentBatchName = '';
 let currentClassTime = '';
 let currentClassGrade = null;
 let guestListLoadedForBatch = null;
+let gridLoadId = 0;
 
 export function getCurrentSessionId() {
     return currentAttendanceSession;
+}
+
+const byName = (a, b) => (a.name || '').localeCompare(b.name || '');
+
+// Batch members, or every student of the grade for a batchless class (e.g. a test).
+async function fetchRoster(batchId, grade) {
+    if (batchId) {
+        const res = await window.api.get('batch_students', { batch_id: batchId }, '*, profiles:student_id(id, name)');
+        if (!res.success) return { students: [], error: res.error };
+        return { students: res.data.map(m => m.profiles).filter(Boolean).sort(byName) };
+    }
+    if (!grade) return { students: [] };
+    const res = await window.api.get('profiles', { role: 'student', grade }, 'id, name');
+    return { students: (res.data || []).sort(byName) };
+}
+
+// The session row for this class on this date (created if missing), with its
+// saved attendance and the students already messaged.
+async function fetchSession(classId, dateStr) {
+    const findSession = () => window.supabaseClient
+        .from('class_sessions')
+        .select('id')
+        .eq('class_id', classId)
+        .eq('session_date', dateStr)
+        .maybeSingle();
+
+    // A daily job creates most sessions, so look before inserting
+    let { data, error } = await findSession();
+    if (!data) {
+        // Insert with minimal return to avoid PostgREST RLS read-back 409
+        await window.supabaseClient
+            .from('class_sessions')
+            .insert({ class_id: classId, session_date: dateStr });
+        ({ data, error } = await findSession());
+    }
+    if (error) console.warn('[session select]', error.message, error.code);
+    if (!data) return { id: null, attendance: [], sentIds: new Set() };
+
+    const [attRes, sentRes] = await Promise.all([
+        window.supabaseClient
+            .from('attendance_v2')
+            .select('student_id, status')
+            .eq('session_id', data.id),
+        window.supabaseClient
+            .from('whatsapp_log')
+            .select('student_id')
+            .eq('message_type', 'attendance')
+            .eq('session_id', data.id),
+    ]);
+    if (attRes.error) console.error('attendance_v2 fetch failed:', attRes.error);
+    return {
+        id: data.id,
+        error: attRes.error?.message,
+        attendance: attRes.data || [],
+        sentIds: new Set((sentRes.data || []).map(r => r.student_id)),
+    };
+}
+
+async function fetchTodaysGuests(batchId, classId) {
+    const now = new Date();
+    const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    let query = window.supabaseClient
+        .from('batch_transfers')
+        .select('*, profiles:student_id(id, name)')
+        .eq('reason', `classId:${classId}`)
+        .eq('transfer_date', dateStr);
+    if (batchId) query = query.eq('to_batch_id', batchId);
+    const { data, error } = await query;
+    if (error) console.error('batch_transfers fetch failed:', error);
+    return data || [];
 }
 
 // args: { classId, batchId, title, batchName, time, sessionDate, grade }
@@ -31,54 +102,36 @@ export async function openAttendanceGrid(args) {
     document.getElementById('attendanceSaveStatus').style.display = 'none';
     resetSendCheckedBtn();
 
-    // Get or create the session row for this class occurrence
+    // Load everything together. Only attendance and sent messages need the
+    // session id first, so they follow it instead of holding up the roster.
+    const loadId = ++gridLoadId;
     const dateStr = sessionDate || new Date().toISOString().split('T')[0];
     currentAttendanceDate = dateStr;
-    {
-        // Insert with minimal return to avoid PostgREST RLS read-back 409
-        await window.supabaseClient
-            .from('class_sessions')
-            .insert({ class_id: classId, session_date: dateStr });
-        // Always SELECT to get the id (works regardless of whether INSERT was new or conflict)
-        const { data: sessionData, error: sessionErr } = await window.supabaseClient
-            .from('class_sessions')
-            .select('id')
-            .eq('class_id', classId)
-            .eq('session_date', dateStr)
-            .single();
-        if (sessionErr) console.warn('[session select]', sessionErr.message, sessionErr.code);
-        currentAttendanceSession = sessionData?.id ?? null;
-    }
+    currentAttendanceSession = null;
 
-    let students = [];
-    if (batchId) {
-        const res = await window.api.get('batch_students', { batch_id: batchId }, '*, profiles:student_id(id, name)');
-        if (!res.success) {
-            tbody.innerHTML = `<tr><td colspan="2" class="loading-text status--error">Error: ${res.error}</td></tr>`;
-            return;
-        }
-        students = res.data.map(m => m.profiles).filter(Boolean)
-            .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-        if (students.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="2" class="loading-text">No students enrolled in this batch.</td></tr>';
-            return;
-        }
-    } else if (currentClassGrade) {
-        // Batchless class (e.g. test class) — load all students of this grade
-        const res = await window.api.get('profiles', { role: 'student', grade: currentClassGrade }, 'id, name');
-        if (res.success) {
-            students = (res.data || []).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-        }
-    }
+    const [roster, guests, session] = await Promise.all([
+        fetchRoster(batchId, currentClassGrade),
+        fetchTodaysGuests(batchId, classId),
+        fetchSession(classId, dateStr),
+    ]);
+    // Another class was opened, or the grid was closed, while this was loading
+    if (loadId !== gridLoadId || !tbody.isConnected) return;
+    currentAttendanceSession = session.id;
 
-    const { data: attData, error: attErr } = await window.supabaseClient
-        .from('attendance_v2')
-        .select('student_id, status')
-        .eq('session_id', currentAttendanceSession);
-    if (attErr) console.error('attendance_v2 fetch failed:', attErr);
+    // Without the saved attendance the roster would look unmarked, and saving would wipe it
+    const loadError = roster.error || session.error;
+    if (loadError) {
+        tbody.innerHTML = `<tr><td colspan="2" class="loading-text status--error">Error: ${loadError}</td></tr>`;
+        return;
+    }
+    const students = roster.students;
+    if (batchId && students.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="2" class="loading-text">No students enrolled in this batch.</td></tr>';
+        return;
+    }
 
     const statusMap = {};
-    (attData || []).forEach(a => {
+    session.attendance.forEach(a => {
         if (a.status !== 'unmarked') statusMap[a.student_id] = a.status;
     });
 
@@ -111,21 +164,10 @@ export async function openAttendanceGrid(args) {
         `;
     }).join('');
 
-    await mergeTransferredGuests(batchId, classId, statusMap);
+    renderGuests(tbody, guests, statusMap);
     updateAttendanceSummary();
-
-    if (currentAttendanceSession) {
-        const sentRes = await window.supabaseClient
-            .from('whatsapp_log')
-            .select('student_id')
-            .eq('message_type', 'attendance')
-            .eq('session_id', currentAttendanceSession);
-        if (sentRes.data) {
-            const sentIds = new Set(sentRes.data.map(r => r.student_id));
-            sentIds.forEach(id => markRowAsSent(id));
-        }
-    }
-
+    session.sentIds.forEach(id => markRowAsSent(id));
+    sentThisVisit.get(session.id)?.forEach(id => markRowAsSent(id));
     updateSendCheckedBtn();
 }
 
@@ -152,33 +194,13 @@ export async function openAttendanceGridBySessionId(sessionId) {
     return true;
 }
 
-async function mergeTransferredGuests(currentBatchId, classId, statusMap) {
-    const dateStr = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`;
+function renderGuests(tbody, guests, statusMap) {
+    if (guests.length === 0) return;
+
     const todayDay = window.DAYS[new Date().getDay()];
-
-    let todaysGuests;
-    if (currentBatchId) {
-        const res = await window.api.get('batch_transfers', { to_batch_id: currentBatchId }, '*, profiles:student_id(id, name)');
-        if (!res.success || !res.data) return;
-        todaysGuests = res.data.filter(t =>
-            t.transfer_date === dateStr && t.reason === `classId:${classId}`
-        );
-    } else {
-        const { data, error } = await window.supabaseClient
-            .from('batch_transfers')
-            .select('*, profiles:student_id(id, name)')
-            .eq('reason', `classId:${classId}`)
-            .eq('transfer_date', dateStr);
-        if (error || !data) return;
-        todaysGuests = data;
-    }
-
-    if (todaysGuests.length === 0) return;
-
-    const tbody = document.getElementById('attendanceTableBody');
     const tagStyle = 'display:inline-block; margin-left:0.35rem; padding:0.15rem 0.5rem; border-radius:var(--radius-full); font-size:0.7rem; font-weight:600;';
 
-    todaysGuests.forEach(t => {
+    guests.forEach(t => {
         const s = t.profiles;
         if (!s) return;
         if (tbody.querySelector(`tr[data-student="${s.id}"]`)) return;
@@ -233,6 +255,9 @@ async function mergeTransferredGuests(currentBatchId, classId, statusMap) {
 // Students messaged at once. Each has up to 3 recipients (student, father, mother).
 const SEND_CONCURRENCY = 4;
 let sendInProgress = false;
+// sessionId -> student ids messaged since the page opened. Covers a message that
+// goes out while the grid is reloading, after the sent list was read.
+const sentThisVisit = new Map();
 
 function setRowLocked(studentId, locked) {
     document.querySelectorAll(`#attendanceTableBody tr.att-row[data-student="${studentId}"]:not(.att-row--sent) input[type="radio"]`)
@@ -291,6 +316,8 @@ async function saveAndSendMany(marks, onProgress) {
             const mark = queue.shift();
             if (await sendOne(mark)) {
                 sent++;
+                if (!sentThisVisit.has(sessionId)) sentThisVisit.set(sessionId, new Set());
+                sentThisVisit.get(sessionId).add(mark.studentId);
                 if (currentAttendanceSession === sessionId) markRowAsSent(mark.studentId);
             } else {
                 failed++;

@@ -19,7 +19,10 @@ function updateMonthLabel() {
         `${window.MONTH_NAMES[currentMonth.getMonth()]} ${currentMonth.getFullYear()}`;
 }
 
+let registerLoadId = 0;
+
 async function loadRegister() {
+    const loadId = ++registerLoadId;
     const body = document.getElementById('asRegisterBody');
     const table = document.getElementById('asRegisterTable');
     const theadRow = table.querySelector('thead tr');
@@ -37,13 +40,27 @@ async function loadRegister() {
         const { start, end } = monthRange(currentMonth);
         const days = daysInMonth(currentMonth);
 
-        const [{ data: studentsData }, { data: batches }] = await Promise.all([
+        // Load it all together, then narrow to this grade below. These tables
+        // are small, and it saves waiting for each lookup in turn.
+        const [
+            { data: studentsData }, { data: batches }, { data: allClasses },
+            { data: allBatchStudents }, { data: allTransfers }, { data: allSessions, error: sessErr },
+        ] = await Promise.all([
             window.supabaseClient.from('profiles').select('id, name').eq('role', 'student').eq('grade', grade).order('name'),
             window.supabaseClient.from('batches').select('id, name').eq('grade', grade).order('name'),
+            window.supabaseClient.from('classes').select('id, batch_id, type, day_of_week, class_date, grade'),
+            window.supabaseClient.from('batch_students').select('batch_id, student_id'),
+            window.supabaseClient.from('batch_transfers').select('student_id, to_batch_id, transfer_date, reason')
+                .like('reason', 'classId:%')
+                .gte('transfer_date', start).lte('transfer_date', end),
+            window.supabaseClient.from('class_sessions').select('id, class_id, session_date')
+                .gte('session_date', start).lte('session_date', end),
         ]);
+        if (loadId !== registerLoadId) return; // the month or grade changed while loading
+        if (sessErr) console.error('class_sessions fetch failed:', sessErr);
 
         const students = studentsData || [];
-        const batchIds = (batches || []).map(b => b.id);
+        const batchIds = new Set((batches || []).map(b => b.id));
         const batchNameMap = {};
         (batches || []).forEach(b => { batchNameMap[b.id] = b.name; });
 
@@ -59,28 +76,16 @@ async function loadRegister() {
                 <span class="att-reg-daynum">${d.getDate()}</span>
             </th>`).join('');
 
-        const [{ data: batchClasses }, { data: openClasses }, { data: batchStudents }, { data: guestTransfers }] = await Promise.all([
-            batchIds.length > 0
-                ? window.supabaseClient.from('classes').select('id, batch_id, type, day_of_week, class_date').in('batch_id', batchIds)
-                : Promise.resolve({ data: [] }),
-            // Batchless "open" classes — scheduled for the whole grade, not tied to any one batch.
-            window.supabaseClient.from('classes').select('id, batch_id, type, day_of_week, class_date').is('batch_id', null).eq('grade', grade),
-            batchIds.length > 0
-                ? window.supabaseClient.from('batch_students').select('batch_id, student_id').in('batch_id', batchIds)
-                : Promise.resolve({ data: [] }),
-            batchIds.length > 0
-                ? window.supabaseClient.from('batch_transfers').select('student_id, transfer_date, reason')
-                    .in('to_batch_id', batchIds).like('reason', 'classId:%')
-                    .gte('transfer_date', start).lte('transfer_date', end)
-                : Promise.resolve({ data: [] }),
-        ]);
-
-        const classes = [...(batchClasses || []), ...(openClasses || [])];
-        const openClassIds = new Set((openClasses || []).map(c => c.id));
+        // Batchless "open" classes are scheduled for the whole grade, not tied to any one batch.
+        const openClasses = (allClasses || []).filter(c => !c.batch_id && c.grade === grade);
+        const classes = [...(allClasses || []).filter(c => batchIds.has(c.batch_id)), ...openClasses];
+        const batchStudents = (allBatchStudents || []).filter(bs => batchIds.has(bs.batch_id));
+        const guestTransfers = (allTransfers || []).filter(t => batchIds.has(t.to_batch_id));
+        const openClassIds = new Set(openClasses.map(c => c.id));
 
         const classBatchMap = {};
         classes.forEach(c => { classBatchMap[c.id] = c.batch_id; });
-        const classIds = classes.map(c => c.id);
+        const classIds = new Set(classes.map(c => c.id));
 
         // date_batchId -> true — every calendar day a class is actually scheduled to occur
         // (regular = weekly by day_of_week, extra = one-off by class_date), regardless of
@@ -101,27 +106,17 @@ async function loadRegister() {
             });
         });
 
-        let sessions = [];
-        if (classIds.length > 0) {
-            const { data: sessionData, error: sessErr } = await window.supabaseClient
-                .from('class_sessions')
-                .select('id, class_id, session_date')
-                .in('class_id', classIds)
-                .gte('session_date', start)
-                .lte('session_date', end);
-            if (sessErr) console.error('class_sessions fetch failed:', sessErr);
-            sessions = sessionData || [];
-        }
+        const sessions = (allSessions || []).filter(s => classIds.has(s.class_id));
 
         // studentId -> batchId set (regular roster membership)
         const studentBatches = {};
-        (batchStudents || []).forEach(bs => {
+        batchStudents.forEach(bs => {
             (studentBatches[bs.student_id] ||= new Set()).add(bs.batch_id);
         });
 
         // studentId -> date set (one-off guest attendance)
         const guestDates = {};
-        (guestTransfers || []).forEach(t => {
+        guestTransfers.forEach(t => {
             (guestDates[t.student_id] ||= new Set()).add(t.transfer_date);
         });
 
@@ -147,6 +142,7 @@ async function loadRegister() {
                 .in('session_id', sessionIds);
             if (attErr) console.error('attendance_v2 fetch failed:', attErr);
             attData = data || [];
+            if (loadId !== registerLoadId) return;
         }
         const statusMap = {};
         attData.forEach(a => { statusMap[`${a.session_id}_${a.student_id}`] = a.status; });
