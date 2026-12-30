@@ -35,30 +35,9 @@ function showStatus(statusId, msg, type = 'error') {
     el.style.display = 'block';
 }
 
-/**
- * Unified component loader for modular HTML segments.
- * @param {string} componentName
- * @param {string} containerId
- * @param {function} onLoaded
- */
-async function loadComponent(componentName, containerId, onLoaded) {
-    try {
-        const res = await fetch(`components/${componentName}`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const el = document.getElementById(containerId);
-        if (el) {
-            el.innerHTML = await res.text();
-            if (typeof onLoaded === 'function') onLoaded();
-        }
-    } catch (err) {
-        console.error(`Failed to load component ${componentName}:`, err);
-    }
-}
-
 // Expose Core UI Helpers globally
 window.tableLoading = tableLoading;
 window.showStatus = showStatus;
-window.loadComponent = loadComponent;
 
 
 // API interaction wrapper (Supabase implementation)
