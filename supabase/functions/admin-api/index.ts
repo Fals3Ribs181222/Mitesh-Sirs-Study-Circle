@@ -17,6 +17,13 @@ const ALLOWED_TABLES = new Set([
 
 const VALID_ROLES = new Set(['teacher', 'student', 'admin']);
 
+// Profile fields create_student accepts. role is left out on purpose: new accounts
+// are always students, and only update_user_role (admin only) can change that.
+const STUDENT_FIELDS = [
+    'name', 'username', 'grade', 'subjects', 'phone', 'email',
+    'father_name', 'father_phone', 'mother_name', 'mother_phone', 'school',
+];
+
 // Identify caller role using their JWT (user-scoped client)
 async function getCallerRole(authHeader: string | null): Promise<string | null> {
     if (!authHeader) return null;
@@ -63,12 +70,16 @@ Deno.serve(async (req) => {
                 headers: { ...corsHeaders, 'Content-Type': 'application/json' },
             });
         }
-        const { email, password, meta } = body as { email: string; password: string; meta: Record<string, unknown> };
+        const { email, password, meta } = body as { email: string; password: string; meta?: Record<string, unknown> };
+        const profile = {
+            ...Object.fromEntries(STUDENT_FIELDS.filter((f) => meta?.[f] !== undefined).map((f) => [f, meta![f]])),
+            role: 'student',
+        };
         const { data, error } = await db.auth.admin.createUser({
             email,
             password,
             email_confirm: true,
-            user_metadata: meta,
+            user_metadata: profile,
         });
         if (error) {
             return new Response(JSON.stringify({ error: error.message }), {
@@ -77,7 +88,7 @@ Deno.serve(async (req) => {
             });
         }
         if (data?.user?.id) {
-            await db.from('profiles').update(meta).eq('id', data.user.id);
+            await db.from('profiles').update(profile).eq('id', data.user.id);
         }
         return new Response(JSON.stringify({ success: true }), {
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
