@@ -1,3 +1,5 @@
+import { openLeaderboard, showLeaderboardMessage, showLeaderboardRows } from '../../shared/test-leaderboard.js';
+
 let user = null;
 let testId = null;
 let currentTest = null;
@@ -5,50 +7,9 @@ let allStudents = [];
 let existingMarks = [];
 let eligibleStudents = [];
 
-function injectLeaderboardModal() {
-    if (document.getElementById('leaderboardModal')) return;
-    const el = document.createElement('div');
-    el.id = 'leaderboardModal';
-    el.className = 'modal-overlay';
-    el.style.display = 'none';
-    el.setAttribute('role', 'dialog');
-    el.setAttribute('aria-modal', 'true');
-    el.setAttribute('aria-labelledby', 'lbModalTitle');
-    el.innerHTML = `
-        <div class="class-modal" style="max-width:500px;">
-            <div class="class-modal__header">
-                <div>
-                    <h3 id="lbModalTitle">Test Leaderboard</h3>
-                    <p class="class-modal__meta" id="lbModalMeta"></p>
-                </div>
-                <button class="class-modal__close" id="lbModalClose" aria-label="Close">&times;</button>
-            </div>
-            <div class="class-modal__content">
-                <div class="table-wrap">
-                    <table aria-label="Test leaderboard">
-                        <thead>
-                            <tr>
-                                <th scope="col">Rank</th>
-                                <th scope="col">Name</th>
-                                <th scope="col">Score</th>
-                                <th scope="col">%</th>
-                            </tr>
-                        </thead>
-                        <tbody id="lbModalBody">
-                            <tr><td colspan="4" class="loading-text">No marks recorded yet.</td></tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>`;
-    document.body.appendChild(el);
-}
-
 export async function init() {
     user = await window.auth.requireRole('teacher');
     if (!user) return;
-
-    injectLeaderboardModal();
 
     testId = window._pendingIdentifier;
     window._pendingIdentifier = null;
@@ -328,63 +289,34 @@ function updateSendBtns() {
 }
 
 function openLeaderboardModal() {
-    const modal = document.getElementById('leaderboardModal');
-    const tbody = document.getElementById('lbModalBody');
     const max = Number(currentTest.max_marks) || 100;
-
-    document.getElementById('lbModalTitle').textContent = `${currentTest.title} — Leaderboard`;
-    document.getElementById('lbModalMeta').textContent = `${currentTest.subject} · Grade ${currentTest.grade} · Max: ${max}`;
+    openLeaderboard(currentTest.title, { ...currentTest, max_marks: max });
 
     const savedMap = {};
     existingMarks.forEach(m => { savedMap[m.student_id] = m.marks_obtained; });
+    const hasMarks = (s) => savedMap[s.id] !== undefined && savedMap[s.id] !== '';
 
     const withMarks = eligibleStudents
-        .filter(s => savedMap[s.id] !== undefined && savedMap[s.id] !== '')
+        .filter(hasMarks)
         .map(s => ({ name: s.name, marks: Number(savedMap[s.id]) }))
         .sort((a, b) => b.marks - a.marks);
 
-    const withoutMarks = eligibleStudents.filter(s => savedMap[s.id] === undefined || savedMap[s.id] === '');
-
     if (withMarks.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="4" class="loading-text">No marks recorded yet. Save marks first.</td></tr>';
-        modal.style.display = 'flex';
-        document.body.style.overflow = 'hidden';
+        showLeaderboardMessage('No marks recorded yet. Save marks first.');
         return;
     }
 
-    const medals = { 1: '🥇', 2: '🥈', 3: '🥉' };
     let rank = 1;
     let prevMarks = null;
+    const ranked = withMarks.map((s, i) => {
+        if (s.marks !== prevMarks) rank = i + 1;
+        prevMarks = s.marks;
+        const percent = (s.marks / max) * 100;
+        return { name: s.name, rank, score: `${s.marks}/${max}`, percent, percentLabel: `${percent.toFixed(1)}%` };
+    });
+    const unranked = eligibleStudents.filter(s => !hasMarks(s)).map(s => ({ name: s.name }));
 
-    tbody.innerHTML = [
-        ...withMarks.map((s, i) => {
-            if (s.marks !== prevMarks) rank = i + 1;
-            prevMarks = s.marks;
-            const pctNum = (s.marks / max) * 100;
-            const pct = pctNum.toFixed(1);
-            const color = pctNum >= 60 ? 'var(--secondary)' : pctNum >= 40 ? '#b45309' : 'var(--cadmium-red)';
-            return `<tr class="data-table__row">
-                <td class="data-table__td" style="font-weight:700;">${medals[rank] ? medals[rank] + ' ' : ''}${rank}</td>
-                <td class="data-table__td--main">${window.esc(s.name)}</td>
-                <td class="data-table__td">${s.marks}/${max}</td>
-                <td class="data-table__td" style="font-weight:600;color:${color};">${pct}%</td>
-            </tr>`;
-        }),
-        ...withoutMarks.map(s => `<tr class="data-table__row" style="opacity:0.5;">
-            <td class="data-table__td">—</td>
-            <td class="data-table__td--main">${window.esc(s.name)}</td>
-            <td class="data-table__td">—</td>
-            <td class="data-table__td">—</td>
-        </tr>`)
-    ].join('');
-
-    modal.style.display = 'flex';
-    document.body.style.overflow = 'hidden';
-}
-
-function closeLeaderboardModal() {
-    document.getElementById('leaderboardModal').style.display = 'none';
-    document.body.style.overflow = '';
+    showLeaderboardRows([...ranked, ...unranked]);
 }
 
 function wireEvents() {
@@ -600,10 +532,6 @@ function wireEvents() {
     document.getElementById('btnOpenLeaderboard')?.addEventListener('click', openLeaderboardModal);
     document.getElementById('btnOpenLeaderboard')?.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openLeaderboardModal(); }
-    });
-    document.getElementById('lbModalClose')?.addEventListener('click', closeLeaderboardModal);
-    document.getElementById('leaderboardModal')?.addEventListener('click', (e) => {
-        if (e.target === e.currentTarget) closeLeaderboardModal();
     });
 
     document.getElementById('marksSearch')?.addEventListener('input', (e) => {
