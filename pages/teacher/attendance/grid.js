@@ -166,8 +166,10 @@ export function initGridView() {
     initGuests();
 
     document.getElementById('btnMarkAllPresent')?.addEventListener('click', () => {
-        document.querySelectorAll('#attendanceTableBody input[value="present"]').forEach(r => r.checked = true);
+        // Students already messaged (or being messaged) are locked: leave their mark alone
+        document.querySelectorAll('#attendanceTableBody input[value="present"]:not(:disabled)').forEach(r => r.checked = true);
         updateSendCheckedBtn();
+        updateAttendanceSummary();
     });
 
     const btnSaveAttendance = document.getElementById('btnSaveAttendance');

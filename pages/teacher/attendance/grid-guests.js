@@ -4,8 +4,6 @@ import { createGuestRow, updateSendCheckedBtn } from './grid-rows.js';
 
 const user = window.auth.getUser();
 
-let guestListLoadedForBatch = null;
-
 export async function fetchTodaysGuests(batchId, classId) {
     const now = new Date();
     const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -39,9 +37,6 @@ export function initGuests() {
             if (isOpen) return;
             setTimeout(() => form.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50);
 
-            const cacheKey = grid.batchId ?? `class:${grid.classId}`;
-            if (guestListLoadedForBatch === cacheKey) return;
-
             const listEl = document.getElementById('guestStudentList');
             const searchInput = document.getElementById('guestStudentSearch');
             const countEl = document.getElementById('guestSelectedCount');
@@ -72,8 +67,9 @@ export function initGuests() {
                 return;
             }
 
+            const onRoster = new Set([...document.querySelectorAll('#attendanceTableBody tr.att-row')].map(r => r.dataset.student));
             const eligible = (studentsRes.data || [])
-                .filter(s => !enrolledIds.has(s.id))
+                .filter(s => !enrolledIds.has(s.id) && !onRoster.has(s.id))
                 .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
 
             if (eligible.length === 0) {
@@ -96,12 +92,10 @@ export function initGuests() {
                 });
             };
 
-            listEl.addEventListener('change', () => {
+            listEl.onchange = () => {
                 const n = listEl.querySelectorAll('input:checked').length;
                 if (countEl) countEl.textContent = `${n} selected`;
-            });
-
-            guestListLoadedForBatch = cacheKey;
+            };
         });
     }
 
