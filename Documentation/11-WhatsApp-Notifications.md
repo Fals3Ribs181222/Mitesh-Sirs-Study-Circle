@@ -11,6 +11,7 @@ The messaging pipeline is fully serverless using Supabase Edge Functions and Met
 3. **Edge Function:** `send-whatsapp` receives the message type, recipients, and payload, then:
    - Resolves the correct Meta-approved template and parameters per recipient.
    - Sends via Meta Cloud API (`graph.facebook.com/v19.0`).
+   - Sends to 10 people at a time, and retries up to 3 times when Meta answers with its per-second limit (error 130429). Other errors are not retried.
    - Renders the full template body locally via `renderTemplatePreview()` and logs it to `whatsapp_log`.
 4. **WhatsApp Delivery:** Recipients receive the message on WhatsApp.
 

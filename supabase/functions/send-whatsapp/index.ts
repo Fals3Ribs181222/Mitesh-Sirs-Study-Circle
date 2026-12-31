@@ -11,35 +11,67 @@ const corsHeaders = {
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
+// ── Pacing and retries ────────────────────────────────────────
+// Meta rejects messages sent faster than the number's per-second limit with
+// error 130429, so send a few at a time and retry the ones it rejects.
+const SEND_CONCURRENCY = 10;
+const RATE_LIMIT_CODE = 130429;
+const RETRY_DELAYS_MS = [1000, 2000, 4000];
+
+// A 130429 reply means Meta did not accept the message, so sending it again
+// cannot deliver it twice. No other error is retried.
+async function postToMeta(body: Record<string, unknown>) {
+    for (let attempt = 0; ; attempt++) {
+        const response = await fetch(
+            `https://graph.facebook.com/v19.0/${WHATSAPP_PHONE_NUMBER_ID}/messages`,
+            {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${WHATSAPP_ACCESS_TOKEN}`,
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify(body),
+            }
+        );
+
+        if (response.ok) return response.json();
+
+        const err = await response.json().catch(() => null);
+        if (err?.error?.code === RATE_LIMIT_CODE && attempt < RETRY_DELAYS_MS.length) {
+            const jitter = Math.random() * 500;
+            await new Promise(resolve => setTimeout(resolve, RETRY_DELAYS_MS[attempt] + jitter));
+            continue;
+        }
+        throw new Error(`Meta API error: ${err?.error?.message ?? response.statusText}`);
+    }
+}
+
+// Runs fn over items, at most `limit` at once, keeping results in order.
+async function mapWithLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+    const results = new Array<R>(items.length);
+    let next = 0;
+    async function worker() {
+        while (next < items.length) {
+            const i = next++;
+            results[i] = await fn(items[i]);
+        }
+    }
+    await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+    return results;
+}
+
 // ── Meta Cloud API sender — free-form text ────────────────────
 async function sendViaMetaAPI(to: string, message: string) {
     // Normalise to E.164: strip non-digits, then prepend 91 if not already a 12-digit Indian number
     const digits = to.replace(/\D/g, '');
     const normalised = digits.startsWith('91') && digits.length === 12 ? digits : `91${digits.replace(/^0/, '')}`;
 
-    const response = await fetch(
-        `https://graph.facebook.com/v19.0/${WHATSAPP_PHONE_NUMBER_ID}/messages`,
-        {
-            method: 'POST',
-            headers: {
-                'Authorization': `Bearer ${WHATSAPP_ACCESS_TOKEN}`,
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-                messaging_product: 'whatsapp',
-                to: normalised,
-                type: 'text',
-                text: { body: message },
-            }),
-        }
-    );
-
-    if (!response.ok) {
-        const err = await response.json();
-        throw new Error(`Meta API error: ${err?.error?.message ?? response.statusText}`);
-    }
-
-    return response.json();
+    return postToMeta({
+        messaging_product: 'whatsapp',
+        to: normalised,
+        type: 'text',
+        text: { body: message },
+    });
 }
 
 // ── Meta Cloud API sender — approved template ─────────────────
@@ -47,38 +79,21 @@ async function sendTemplateViaMetaAPI(to: string, templateName: string, params: 
     const digits = to.replace(/\D/g, '');
     const normalised = digits.startsWith('91') && digits.length === 12 ? digits : `91${digits.replace(/^0/, '')}`;
 
-    const response = await fetch(
-        `https://graph.facebook.com/v19.0/${WHATSAPP_PHONE_NUMBER_ID}/messages`,
-        {
-            method: 'POST',
-            headers: {
-                'Authorization': `Bearer ${WHATSAPP_ACCESS_TOKEN}`,
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-                messaging_product: 'whatsapp',
-                to: normalised,
-                type: 'template',
-                template: {
-                    name: templateName,
-                    language: { code: 'en' },
-                    components: [
-                        {
-                            type: 'body',
-                            parameters: params.map(p => ({ type: 'text', text: p })),
-                        },
-                    ],
+    return postToMeta({
+        messaging_product: 'whatsapp',
+        to: normalised,
+        type: 'template',
+        template: {
+            name: templateName,
+            language: { code: 'en' },
+            components: [
+                {
+                    type: 'body',
+                    parameters: params.map(p => ({ type: 'text', text: p })),
                 },
-            }),
-        }
-    );
-
-    if (!response.ok) {
-        const err = await response.json();
-        throw new Error(`Meta API error: ${err?.error?.message ?? response.statusText}`);
-    }
-
-    return response.json();
+            ],
+        },
+    });
 }
 
 // ── Message templates ─────────────────────────────────────────
@@ -381,10 +396,8 @@ Deno.serve(async (req: Request) => {
             }
         }
 
-        const settled = await Promise.allSettled(recipients.map(sendToRecipient));
-        const results = settled.map(r =>
-            r.status === 'fulfilled' ? r.value : { phone: 'unknown', success: false, error: (r as PromiseRejectedResult).reason?.message }
-        );
+        // sendToRecipient never throws: it reports each failure in its result.
+        const results = await mapWithLimit(recipients, SEND_CONCURRENCY, sendToRecipient);
 
         const sent = results.filter(r => r.success).length;
         const failed = results.filter(r => !r.success).length;
